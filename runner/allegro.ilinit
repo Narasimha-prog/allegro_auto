@@ -1,0 +1,30 @@
+; ==============================================================================
+; Entry Point: Loads all layers in strict dependency order
+; ==============================================================================
+procedure( bootstrapAllegroAuto()
+    let( (root modules)
+        root = "C:/DATA/CADENCE/allegro_auto"
+
+        modules = list(
+            "config/design_rules.il"
+            "config/path_config.il"
+            "util/unit_util.il"
+            "util/naming_util.il"
+            "model/pad_spec.il"
+            "model/footprint_spec.il"
+            "repository/csv_repository.il"
+            "service/padstack_service.il"
+            "service/footprint_service.il"
+            "controller/pad_controller.il"
+            "controller/footprint_controller.il"
+            "controller/batch_controller.il"
+        )
+
+        foreach( mod modules
+            load(strcat(root "/" mod))
+        )
+        printf("[BOOT] allegro_auto loaded (%d modules).\n" length(modules))
+    )
+)
+
+bootstrapAllegroAuto()
