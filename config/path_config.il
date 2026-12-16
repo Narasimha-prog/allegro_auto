@@ -1,7 +1,7 @@
 ; ==============================================================================
 ; Path Configuration (Equivalent to application.properties paths)
 ; ==============================================================================
-defvar( g_Project_Root     "C:/DATA/CADENCE/allegro_auto" )
+defvar( g_Project_Root     "C:/DATA/CADENSE/allegro_auto" )
 defvar( g_Data_SMDCatalog  strcat(g_Project_Root "/data/smd_pad_catalog.csv") )
 defvar( g_Data_PTHCatalog  strcat(g_Project_Root "/data/pth_pad_catalog.csv") )
 defvar( g_Out_PadDir       strcat(g_Project_Root "/output/padstacks") )

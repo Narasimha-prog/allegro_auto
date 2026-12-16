@@ -3,7 +3,7 @@
 ; ==============================================================================
 procedure( bootstrapAllegroAuto()
     let( (root modules)
-        root = "C:/DATA/CADENCE/allegro_auto"
+        root = "C:/DATA/CADENSE/allegro_auto"
 
         modules = list(
             "config/design_rules.il"
@@ -18,6 +18,8 @@ procedure( bootstrapAllegroAuto()
             "controller/pad_controller.il"
             "controller/footprint_controller.il"
             "controller/batch_controller.il"
+            "service/silkscreen_service.il"
+            "controller/silkscreen_controller.il"
         )
 
         foreach( mod modules

@@ -105,7 +105,9 @@ procedure( repoAppendLog(logPath message)
         timestamp = getCurrentTime()
         fp = outfile(logPath "a")
         if( fp then
+
             fprintf(fp "[%s] %s\n" timestamp message)
+            
             close(fp)
             t
         else
