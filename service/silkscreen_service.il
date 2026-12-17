@@ -10,6 +10,7 @@
 procedure( svcNormalizeSilkAngle(angleDeg)
     let( (norm)
         norm = mod(round(angleDeg) 360)
+        
         if( norm < 0 then norm = norm + 360 )
         cond(
             ( norm == 180  0.0 )
@@ -24,6 +25,7 @@ procedure( svcNormalizeSilkAngle(angleDeg)
 ; targetSide: "TOP", "BOTTOM", or "BOTH"
 ; ------------------------------------------------------------------------------
 procedure( svcCleanRefDesText(targetSide centerOnOrigin)
+
     let( (layers allText count oldAngle newAngle deltaAngle symDbid symXY textXY dx dy logPath)
         layers = cond(
             ( targetSide == "TOP"    list("REF DES/SILKSCREEN_TOP") )
@@ -82,7 +84,9 @@ procedure( svcCleanRefDesText(targetSide centerOnOrigin)
 ; Service Method 2: Move All Selected or Named RefDes by Offset (dx, dy in mm)
 ; ------------------------------------------------------------------------------
 procedure( svcNudgeRefDesByName(refDesName dxMm dyMm)
+
     let( (dx dy allText moved)
+
         dx = utilToDesignUnits(dxMm)
         dy = utilToDesignUnits(dyMm)
 
@@ -134,17 +138,24 @@ procedure( svcGenerateClippedSilkscreen()
     )
 )
 ; ==============================================================================
-; Service Method: Change Existing Text Objects to Another Text Block ID
-; Equivalent to UI: Edit -> Change -> Text block
-; targetLayer: e.g. "REF DES/SILKSCREEN_TOP" or "ALL"
-; newBlockIdStr: String ID of target Text Block (e.g. "2", "3")
+; Service Layer: Text Block Resize Engine
+; Equivalent to Spring @Service — pure database/geometry logic, no UI prompts
 ; ==============================================================================
+
 procedure( svcChangeExistingTextBlock(targetLayer newBlockIdStr)
-    let( (allText count logPath)
+    let( (allText count orient newText layerName txtStr xy parentDbid logPath)
+        ; Convert numeric input (e.g. 3) to string ("3") if needed
         if( numberp(newBlockIdStr) then
             sprintf(newBlockIdStr "%d" newBlockIdStr)
         )
 
+        ; Validate that target Text Block exists in the active design
+        if( !axlGetParam(strcat("paramTextBlock:" newBlockIdStr)) then
+            printf("[SERVICE ERROR] Text Block %s does not exist in this design.\n" newBlockIdStr)
+            return(0)
+        )
+
+        ; Phase 1: Query all text objects on visible layers
         axlClearSelSet()
         axlSetFindFilter(
             ?enabled   list("noall" "text")
@@ -154,18 +165,39 @@ procedure( svcChangeExistingTextBlock(targetLayer newBlockIdStr)
         allText = axlGetSelSet()
         axlClearSelSet()
 
+        ; Phase 2: Recreate matching text objects with the new Text Block & delete old
         count = 0
         foreach( txtDbid allText
-            if( targetLayer == "ALL" || upperCase(txtDbid->layer) == upperCase(targetLayer) then
-                txtDbid->textBlock = newBlockIdStr
-                count = count + 1
+            if( txtDbid && (targetLayer == "ALL" || upperCase(txtDbid->layer) == upperCase(targetLayer)) then
+                layerName  = txtDbid->layer
+                txtStr     = txtDbid->text
+                xy         = txtDbid->xy
+                parentDbid = txtDbid->parent
+
+                orient = make_axlTextOrientation(
+                    ?textBlock newBlockIdStr
+                    ?rotation  txtDbid->rotation
+                    ?mirrored  txtDbid->isMirrored
+                    ?justify   txtDbid->justify
+                )
+
+                newText = axlDBCreateText(txtStr xy orient layerName parentDbid)
+
+                if( newText then
+                    axlDeleteObject(txtDbid)
+                    count = count + 1
+                )
             )
         )
 
+        ; Force canvas repaint
+        axlUIWRedraw(nil)
+
+        ; Append audit log entry
         logPath = strcat(g_Out_LogDir "/build.log")
         repoAppendLog(logPath sprintf(nil "TEXT_CHANGE | Layer=%s | NewBlock=%s | Updated=%d"
                                       targetLayer newBlockIdStr count))
-        printf("[SERVICE] Changed %d existing text items on %s to Text Block %s.\n"
+        printf("[SERVICE] Resized %d text objects on %s to Text Block %s.\n"
                count targetLayer newBlockIdStr)
         count
     )

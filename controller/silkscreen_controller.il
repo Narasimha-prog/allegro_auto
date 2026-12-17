@@ -4,8 +4,11 @@
 ; ==============================================================================
 
 axlCmdRegister("silkclean" 'ctrlSilkCleanInteractive ?cmdType 'interactive)
-axlCmdRegister("silknudge" 'ctrlSilkNudgeInteractive ?cmdType 'interactive)
+
+axlCmdRegister("silkMove" 'ctrlSilkNudgeInteractive ?cmdType 'interactive)
+
 axlCmdRegister("silkclip"  'ctrlSilkClipInteractive  ?cmdType 'general)
+
 axlCmdRegister("chtext" 'ctrlChangeTextBlockInteractive ?cmdType 'interactive)
 
 procedure( ctrlSilkCleanInteractive()
@@ -21,6 +24,7 @@ procedure( ctrlSilkCleanInteractive()
 )
 
 procedure( ctrlSilkNudgeInteractive()
+
     let( (refStr dxStr dyStr)
         refStr = axlUIPrompt("Reference Designator (e.g. R12, U3):" "R1")
         dxStr  = axlUIPrompt("Offset X (mm):" "0.00")
@@ -33,14 +37,23 @@ procedure( ctrlSilkNudgeInteractive()
 )
 
 procedure( ctrlSilkClipInteractive()
+
     svcGenerateClippedSilkscreen()
 )
+
+
+
+
+; ==============================================================================
+; Controller Layer: Interactive Text Resize Command
+; Equivalent to Spring @RestController — UI prompts only, delegates to service
+; ==============================================================================
 
 
 procedure( ctrlChangeTextBlockInteractive()
     let( (layerStr blockStr)
         layerStr = axlUIPrompt("Target Layer (e.g. REF DES/SILKSCREEN_TOP or ALL):" "REF DES/SILKSCREEN_TOP")
-        blockStr = axlUIPrompt("New Text Block ID (e.g. 1, 2, 3):" g_Rule_SilkRefDesTextBlock)
+        blockStr = axlUIPrompt("New Text Block ID (e.g. 1, 2, 3, 7):" g_Rule_SilkRefDesTextBlock)
 
         if( layerStr && blockStr then
             svcChangeExistingTextBlock(layerStr blockStr)
