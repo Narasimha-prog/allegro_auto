@@ -24,3 +24,10 @@ defvar( g_Rule_SilkRefDesTextBlock "3"   ) ; Target Text Block ID
 defvar( g_Rule_SilkTextHeight      0.90  ) ; 0.90 mm character height
 defvar( g_Rule_SilkTextWidth       0.72  ) ; 0.72 mm character width
 defvar( g_Rule_SilkTextPhotoWidth  0.15  ) ; 0.15 mm stroke / photoplot width
+
+; --- 2. IPC-7351 Default Tolerances & Rules (in mm) ---
+defvar( g_IPC_DefaultDensity        "B"           ) ; "A" (Most), "B" (Nominal), "C" (Least)
+defvar( g_IPC_FabTolMm              0.10          ) ; PCB fabrication tolerance (F)
+defvar( g_IPC_PlacementTolMm        0.10          ) ; Component placement accuracy (P)
+defvar( g_IPC_SolderMaskExpTotalMm  0.127         ) ; 5 mil total expansion (2.5 mil / 0.0635 mm per side)
+
