@@ -16,11 +16,11 @@ procedure( bootstrapAllegroAuto()
             "repository/repository_ipc7351.il"
             "service/service_ipc7351.il"
             "service/footprint_service.il"
-            "controller/controller_ipc7351.il"
             "controller/footprint_controller.il"
-            "controller/batch_controller.il"
+       
             "service/silkscreen_service.il"
             "controller/silkscreen_controller.il"
+            "util/silk_rect.il"
         )
 
         foreach( mod modules

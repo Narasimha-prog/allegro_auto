@@ -48,8 +48,16 @@ TAB "1. Pad / Mode"
   ENDTEXT
   FIELD density
     FLOC 20 10
-    ENUMSET 14
+    ENUMSET 12
     POP "den_pop"
+  ENDFIELD
+
+  TEXT "Horiz Pitch X:"
+    TLOC 36 10
+  ENDTEXT
+  FIELD pitch_x
+    FLOC 51 10
+    STRFILLIN 9 12
   ENDFIELD
 
   TEXT "IPC Lead Dims (mm)  Min / Max:"
@@ -101,7 +109,7 @@ TAB "1. Pad / Mode"
   ENDFIELD
 ENDTAB
 
-TAB "2. Footprint & Assembly"
+TAB "2. Footprint and Assembly"
   TEXT "Step 2: Two Pitches, Origin & Body (mm)"
     TLOC 3 1
   ENDTEXT
@@ -114,18 +122,19 @@ TAB "2. Footprint & Assembly"
     CHECKLIST "4-Side (Quad / QFP / QFN)" "side_grp"
   ENDFIELD
 
-  TEXT "Pitch X (cols/LR):"
-    TLOC 3 6
-  ENDTEXT
-  FIELD pitch_x
-    FLOC 21 6
-    STRFILLIN 9 12
-  ENDFIELD
-  TEXT "Pitch Y (rows/TB):"
+  TEXT "Footprint Name:"
     TLOC 33 6
   ENDTEXT
+  FIELD fp_name
+    FLOC 49 6
+    STRFILLIN 12 40
+  ENDFIELD
+
+  TEXT "Pitch Y (rows/TB):"
+    TLOC 3 6
+  ENDTEXT
   FIELD pitch_y
-    FLOC 51 6
+    FLOC 21 6
     STRFILLIN 9 12
   ENDFIELD
 
@@ -174,13 +183,7 @@ TAB "2. Footprint & Assembly"
     FLOC 54 12
     STRFILLIN 6 10
   ENDFIELD
-TEXT "Pkg Height Max:"
-    TLOC 3 18
-  ENDTEXT
-  FIELD pkg_height_max
-    FLOC 21 18
-    STRFILLIN 9 12
-  ENDFIELD
+
   TEXT "Left / Right Pins:"
     TLOC 3 14
   ENDTEXT
@@ -192,6 +195,7 @@ TEXT "Pkg Height Max:"
     FLOC 41 14
     STRFILLIN 19 120
   ENDFIELD
+
   TEXT "Bot / Top Pins (4S):"
     TLOC 3 16
   ENDTEXT
@@ -202,6 +206,14 @@ TEXT "Pkg Height Max:"
   FIELD top_pins
     FLOC 41 16
     STRFILLIN 19 120
+  ENDFIELD
+
+  TEXT "Pkg Height Max:"
+    TLOC 3 18
+  ENDTEXT
+  FIELD pkg_height_max
+    FLOC 21 18
+    STRFILLIN 9 12
   ENDFIELD
 ENDTAB
 

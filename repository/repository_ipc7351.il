@@ -1,6 +1,6 @@
 ; Returns: list(jt jh js courtyard rtMode rhMode rsMode swapZT_GH)
 procedure( repoGetIpc7351Goals(pkgType density pitchMm sMin aMax leadTolT1)
-    let( (dIdx jt jh js cyc rt rh rs swapZT_GH)
+    prog( (dIdx jt jh js cyc rt rh rs swapZT_GH)
         dIdx = cond(
             (upperCase(density) == "C" 0)
             (upperCase(density) == "B" 1)
@@ -129,6 +129,6 @@ procedure( repoGetIpc7351Goals(pkgType density pitchMm sMin aMax leadTolT1)
             )
         )
 
-        list(jt jh js cyc rt rh rs swapZT_GH)
+        return(list(jt jh js cyc rt rh rs swapZT_GH))
     )
 )

@@ -22,16 +22,17 @@ procedure( svcMakeRectPath(origX origY halfW halfL)
 )
 
 ; --- Main Service: Build Footprint + Assembly + Silkscreen + Place Bound ---
-; Returns t on success, nil on failure
+; Returns t if both .dra save and .psm compile succeed, nil otherwise
 procedure( svcBuildFootprint(padName leftPins rightPins rowCtrX pitchX
                              bodyW bodyL refDes topPins botPins rowCtrY
                              @optional (origX 0.0) (origY 0.0)
                                        (pitchY 0.0) (padW 0.0) (padL 0.0)
-                                       (pkgHeightMax 0.0))
+                                       (pkgHeightMax 0.0) (fpName nil))
     prog( (extPadX extPadY assyHalfW assyHalfL silkHalfW silkHalfL
            pbHalfW pbHalfL silkW assyW clearance10mil
-           pts pId nL nR nT nB i py px yStart xStart
-           pbShape textOrient pbPropList)
+           pts nL nR nT nB i py px yStart xStart
+           pbShape textOrient pbPropList
+           effFpName fpDir draPath psmPath draOk psmOk)
 
         ; 1. Convert mil rules to mm (1 mil = 0.0254 mm)
         clearance10mil = 0.254   ; 10 mil gap/extension
@@ -47,7 +48,6 @@ procedure( svcBuildFootprint(padName leftPins rightPins rowCtrX pitchX
         assyHalfL = bodyL / 2.0
 
         ; 3. Compute Pad End-to-End Half-Extents (X and Y)
-        ;    Uses pad row center + half pad length on each side
         extPadX = rowCtrX + (padL / 2.0)
         extPadY = 0.0
 
@@ -56,21 +56,25 @@ procedure( svcBuildFootprint(padName leftPins rightPins rowCtrX pitchX
         nT = length(topPins)
         nB = length(botPins)
 
-        ; Check vertical span from Left/Right pin rows
         if( max(nL nR) > 0 then
             extPadY = (((max(nL nR) - 1) * pitchY) / 2.0) + (padW / 2.0)
         )
-        ; If 4-side (Quad), compare with Top/Bottom row centers
         if( rowCtrY && rowCtrY > 0.0 then
             extPadY = max(extPadY (rowCtrY + (padL / 2.0)))
         )
 
-        ; 4. Silkscreen Top & Place Bound Top:
-        ;    If pads extend outside Assembly, use pad end-to-end span + 10 mil extra
+        ; 4. Silkscreen Top & Place Bound Top
         silkHalfW = max(assyHalfW extPadX) + clearance10mil
         silkHalfL = max(assyHalfL extPadY) + clearance10mil
         pbHalfW   = silkHalfW
         pbHalfL   = silkHalfL
+
+        ; 4b. Clear existing geometry so re-runs don't stack duplicate pins/shapes/text
+        axlClearSelSet()
+        axlSetFindFilter(?enabled list("ALL") ?onButtons list("ALL"))
+        axlAddSelectAll()
+        axlDeleteObject(axlGetSelSet())
+        axlClearSelSet()
 
         ; 5. Place Pins (Left, Right, Bottom, Top)
         if( nL > 0 then
@@ -117,11 +121,11 @@ procedure( svcBuildFootprint(padName leftPins rightPins rowCtrX pitchX
         pts = svcMakeRectPath(origX origY assyHalfW assyHalfL)
         axlDBCreateLine(pts assyW "PACKAGE GEOMETRY/ASSEMBLY_TOP")
 
-        ; 7. Draw PACKAGE GEOMETRY / SILKSCREEN_TOP (6 mil width, 10 mil beyond max pad/body)
+        ; 7. Draw PACKAGE GEOMETRY / SILKSCREEN_TOP
         pts = svcMakeRectPath(origX origY silkHalfW silkHalfL)
         axlDBCreateLine(pts silkW "PACKAGE GEOMETRY/SILKSCREEN_TOP")
 
-        ; 8. Draw PACKAGE GEOMETRY / PLACE_BOUND_TOP (10 mil gap) + PACKAGE_HEIGHT_MAX
+        ; 8. Draw PACKAGE GEOMETRY / PLACE_BOUND_TOP + PACKAGE_HEIGHT_MAX
         pbShape = axlDBCreateRectangle(
             list(
                 list((origX - pbHalfW) (origY - pbHalfL))
@@ -153,11 +157,34 @@ procedure( svcBuildFootprint(padName leftPins rightPins rowCtrX pitchX
             )
         )
 
-        printf("[SERVICE] Footprint built: Assy=%.2fx%.2f | Silk=%.2fx%.2f (W=%.4f) | PB=%.2fx%.2f mm\n"
+        ; 10. Save .dra and compile .psm using fpName (falls back to padName)
+        effFpName = if( fpName && fpName != "" fpName padName )
+        fpDir = "C:/DATA/CADENSE/allegro_auto/output/footprints"
+        if( !isDir(fpDir) then createDir(fpDir) )
+
+        draPath = strcat(fpDir "/" effFpName ".dra")
+        psmPath = strcat(fpDir "/" effFpName ".psm")
+
+        draOk = axlSaveDesign(?design draPath ?noConfirm t)
+        if( draOk then
+            printf("[SERVICE] Saved DRA: %s\n" draPath)
+        else
+            printf("[SERVICE WARN] Failed to save DRA: %s\n" draPath)
+        )
+
+        psmOk = axlCompileSymbol(?symbol draPath ?silent t)
+        if( psmOk then
+            printf("[SERVICE] Compiled PSM: %s\n" psmPath)
+        else
+            printf("[SERVICE WARN] Failed to compile PSM: %s\n" psmPath)
+        )
+
+        printf("[SERVICE] Footprint built: Name=%s | Assy=%.2fx%.2f | Silk=%.2fx%.2f (W=%.4f) | PB=%.2fx%.2f mm\n"
+            effFpName
             (assyHalfW * 2.0) (assyHalfL * 2.0)
             (silkHalfW * 2.0) (silkHalfL * 2.0) silkW
             (pbHalfW * 2.0)   (pbHalfL * 2.0)
         )
-        return(t)
+        return(draOk && psmOk)
     )
 )

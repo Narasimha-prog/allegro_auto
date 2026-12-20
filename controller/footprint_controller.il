@@ -7,58 +7,26 @@
 
 axlCmdRegister("fp_wizard" 'ctrlOpenWizard ?cmdType 'interactive)
 
-; --- Helper: Switch Tabs Safely ---
-procedure( ctrlWizSetTab(form tabIdx)
-    let( (tabList tabName)
-        tabList = list("1. Pad / Mode" "2. Footprint & Assembly")
-        if( tabIdx >= 0 && tabIdx < length(tabList) then
-            tabName = nth(tabIdx tabList)
-            if( isCallable('axlFormSetActiveTab) then
-                axlFormSetActiveTab(form "tabs" tabName)
-            else
-                axlFormSetField(form "tabs" tabIdx)
-            )
-            form->curTabIdx = tabIdx
-        )
-    )
-)
-
 ; --- Wizard Callback ---
 procedure( ctrlWizardCallback(form)
-    prog( (isIpc isQuad padName pkgType denStr
+    prog( (isIpc isQuad padName fpName pkgType denStr
            pitchX pitchY rowCtrX rowCtrY origX origY
            lMin lMax tMin tMax sMin sMax wMin wMax
            manPadW manPadL res bodyW bodyL refDes
            leftPins rightPins topPins botPins
-           pkgHeightMax padWOut padLOut)
+           pkgHeightMax padWOut padLOut fpOk)
 
         case( form->curField
-            ; Keep curTabIdx synced if the user clicks a tab header directly
-            ("tabs"
-                if( axlFormGetField(form "tabs") == "1. Pad / Mode" then
-                    form->curTabIdx = 0
-                else
-                    form->curTabIdx = 1
-                )
-                return(t)
-            )
-
             ("btn_close"
                 axlFormClose(form)
                 return(t)
             )
 
             (("btn_pad" "btn_fp")
-                ; If user clicked "Continue -> Footprint" while on Tab 1, switch to Tab 2 first
-                if( form->curField == "btn_fp" && form->curTabIdx == 0 then
-                    ctrlWizSetTab(form 1)
-                    axlFormSetField(form "status_txt" "Step 2: Enter footprint & click Continue again")
-                    return(t)
-                )
-
                 isIpc     = axlFormGetField(form "mode_ipc")
                 isQuad    = axlFormGetField(form "side_4")
                 padName   = axlFormGetField(form "pad_name")
+                fpName    = axlFormGetField(form "fp_name")
                 pkgType   = axlFormGetField(form "pkg_type")
                 denStr    = axlFormGetField(form "density")
                 pitchX    = atof(axlFormGetField(form "pitch_x"))
@@ -70,6 +38,18 @@ procedure( ctrlWizardCallback(form)
                 refDes    = axlFormGetField(form "refdes")
                 leftPins  = parseString(axlFormGetField(form "left_pins") " ,")
                 rightPins = parseString(axlFormGetField(form "right_pins") " ,")
+
+                ; Fallback if Footprint Name is left blank
+                if( !fpName || fpName == "" then
+                    fpName = padName
+                )
+
+                ; Validate horizontal pitch (pitch_x)
+                if( pitchX <= 0.0 then
+                    axlFormSetField(form "status_txt" "ERROR: Pitch X must be > 0")
+                    printf("[WIZARD ERROR] Invalid Pitch X: %.3f mm.\n" pitchX)
+                    return(nil)
+                )
 
                 ; Fallback: if pitch_y is blank or 0, mirror pitch_x
                 if( pitchY <= 0.0 then
@@ -103,13 +83,19 @@ procedure( ctrlWizardCallback(form)
                         return(nil)
                     )
 
-                    printf("[WIZARD] IPC-7351 Build | Density=%s | F=%.2f P=%.2f SM=%.3f mm\n"
-                        denStr g_IPC_FabTolMm g_IPC_PlacementTolMm g_IPC_SolderMaskExpTotalMm)
+                    printf("[WIZARD] IPC-7351 Build | Density=%s | PitchX=%.3f | F=%.2f P=%.2f SM=%.3f mm\n"
+                        denStr pitchX g_IPC_FabTolMm g_IPC_PlacementTolMm g_IPC_SolderMaskExpTotalMm)
 
                     res = svcCalcAndBuildIpc7351Pad(
                         padName pkgType pitchX lMin lMax sMin sMax wMin wMax t denStr
                     )
-                    rowCtrX = if( res nth(5 res) atof(axlFormGetField(form "row_ctr_x")) )
+                    if( res then
+                        rowCtrX = nth(5 res)
+                        padName = nth(7 res)
+                        axlFormSetField(form "pad_name" padName)
+                    else
+                        rowCtrX = atof(axlFormGetField(form "row_ctr_x"))
+                    )
                 else
                     manPadW = atof(axlFormGetField(form "man_pad_w"))
                     manPadL = atof(axlFormGetField(form "man_pad_l"))
@@ -124,10 +110,10 @@ procedure( ctrlWizardCallback(form)
                     return(t)
                 )
 
-                ; --- Step 2: Build Footprint & Assembly ---
+                ; --- Step 2: Build Footprint & Assembly + Verify Save/Compile ---
                 if( rowCtrX > 0.0 then
-                    printf("[WIZARD] Building Footprint | Origin=(%.2f, %.2f) | Pitch=(%.2f, %.2f)\n"
-                        origX origY pitchX pitchY)
+                    printf("[WIZARD] Building Footprint '%s' | Pad=%s | Origin=(%.2f, %.2f) | Pitch=(%.2f, %.2f)\n"
+                        fpName padName origX origY pitchX pitchY)
                     printf("[WIZARD] Rules | AssyW=%.3f SilkW=%.4f Ctyd=%.2f TextBlk=%s\n"
                         g_Rule_AssyLineWidth g_Rule_SilkLineWidth
                         g_Rule_CourtyardMargin g_Rule_SilkRefDesTextBlock)
@@ -135,19 +121,26 @@ procedure( ctrlWizardCallback(form)
                     pkgHeightMax = atof(axlFormGetField(form "pkg_height_max"))
 
                     if( isIpc && res then
-                        padWOut = nth(0 res)
-                        padLOut = nth(1 res)
+                        padWOut = nth(4 res)   ; padWid
+                        padLOut = nth(3 res)   ; padLen
                     else
                         padWOut = manPadW
                         padLOut = manPadL
                     )
 
-                    svcBuildFootprint(
+                    fpOk = svcBuildFootprint(
                         padName leftPins rightPins rowCtrX pitchX
                         bodyW bodyL refDes topPins botPins rowCtrY
                         origX origY pitchY padWOut padLOut pkgHeightMax
+                        fpName
                     )
-                    axlFormSetField(form "status_txt" sprintf(nil "Built footprint: %s" padName))
+                    if( fpOk then
+                        printf("[WIZARD] SUCCESS: Saved %s (.dra/.psm). Closing wizard.\n" fpName)
+                        axlFormClose(form)
+                        return(t)
+                    else
+                        axlFormSetField(form "status_txt" sprintf(nil "WARN: %s built, check Command log (save/compile failed)" fpName))
+                    )
                 else
                     axlFormSetField(form "status_txt" "ERROR: Row Span X must be > 0")
                 )
@@ -172,7 +165,6 @@ procedure( ctrlOpenWizard()
             printf("[WIZARD ERROR] axlFormCreate failed for: %s\n" formPath)
             return(nil)
         )
-        form->curTabIdx = 0
 
         axlFormBuildPopup(form "pkg_pop" list(
             "GULLWING" "JLEAD" "CHIP_GE_0603" "CHIP_LT_0603"
@@ -183,7 +175,7 @@ procedure( ctrlOpenWizard()
 
         ; --- Tab 1 Defaults (Pad / Mode) ---
         axlFormSetField(form "mode_ipc"       t)
-        axlFormSetField(form "pad_name"       "QFP_050_B")
+        axlFormSetField(form "pad_name"       "AUTO")
         axlFormSetField(form "pkg_type"       "GULLWING")
         axlFormSetField(form "density"        g_IPC_DefaultDensity)
         axlFormSetField(form "l_min"          "11.80")
@@ -195,8 +187,9 @@ procedure( ctrlOpenWizard()
         axlFormSetField(form "man_pad_w"      "0.30")
         axlFormSetField(form "man_pad_l"      "1.20")
 
-        ; --- Tab 2 Defaults (Footprint & Assembly) ---
+        ; --- Tab 2 Defaults (Footprint and Assembly) ---
         axlFormSetField(form "side_2"         t)
+        axlFormSetField(form "fp_name"        "QFP_050_10x10")
         axlFormSetField(form "pitch_x"        "0.50")
         axlFormSetField(form "pitch_y"        "0.50")
         axlFormSetField(form "row_ctr_x"      "5.40")

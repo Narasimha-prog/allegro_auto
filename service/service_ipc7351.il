@@ -1,17 +1,20 @@
 ; ==============================================================================
-; Service Layer: IPC-7351 SMD Padstack Calculation & Creation
-; Rules (from config.il):
-;   - BEGIN LAYER    : padWidth x padLength (from IPC-7351 RSS)
-;   - PASTEMASK_TOP  : 1:1 with BEGIN LAYER
-;   - SOLDERMASK_TOP : PASTEMASK_TOP + g_IPC_SolderMaskExpTotalMm (default 0.127 mm / 5 mil total)
+; Service Layer: IPC-7351 & Manual SMD Padstack Calculation & Creation
+; Rules:
+;   - TOP            : padWidth x padLength
+;   - PASTEMASK_TOP  : 1:1 with TOP
+;   - SOLDERMASK_TOP : PASTEMASK_TOP + smExpTotalMm (default 0.127 mm / 5 mil total)
+;   - Naming         : Dynamic r_WxL in hundredths of mm (e.g. 0.30x1.91 -> r_030x191)
 ; File: service_ipc7351.il
 ; ==============================================================================
+
 procedure( utilEnsureDir(dirPath)
     if( !isDir(dirPath) then
         createDir(dirPath)
     )
     dirPath
 )
+
 ; --- Rounding Helpers ---
 procedure( utilRoundToStep(val step)
     round(val / step) * step
@@ -26,9 +29,36 @@ procedure( utilApplyIpcRound(val mode)
     )
 )
 
+; --- [CHANGE 1] Dynamic Padstack Name Helper (e.g., 0.30 x 1.91 mm -> "r_030x191") ---
+procedure( utilMakeIpcPadName(padWidMm padLenMm @optional (prefix "r"))
+    let( (wInt lInt)
+        wInt = round(padWidMm * 100.0)
+        lInt = round(padLenMm * 100.0)
+        sprintf(nil "%s_%03dx%03d" prefix wInt lInt)
+    )
+)
+
 ; --- Create SMD Padstack in Allegro DB & Save .pad File to Disk ---
-procedure( svcCreateIpcSmdPadstack(padName padWidthMm padLengthMm smExpTotalMm)
-    let( (wDU lDU pmW pmL smW smL padList outPath logPath)
+procedure( svcCreateIpcSmdPadstack(padName padWidthMm padLengthMm @optional (smExpTotalMm 0.127))
+    prog( (effName effSmExpMm wDU lDU pmW pmL smW smL padList outPath logPath)
+
+        if( padWidthMm <= 0.0 || padLengthMm <= 0.0 then
+            printf("[SERVICE ERROR] Invalid padstack dimensions: W=%.3f L=%.3f mm\n"
+                padWidthMm padLengthMm)
+            return(nil)
+        )
+
+        ; --- [CHANGE 2] Auto-name if blank/AUTO + default 5 mil SM + reuse check ---
+        effName = if( !padName || padName == "" || upperCase(padName) == "AUTO"
+                      utilMakeIpcPadName(padWidthMm padLengthMm "r")
+                      padName )
+
+        effSmExpMm = if( smExpTotalMm && smExpTotalMm > 0.0 smExpTotalMm 0.127 )
+
+        if( axlLoadPadstack(effName) then
+            printf("[SERVICE] Padstack '%s' already exists in DB - reusing it.\n" effName)
+            return(effName)
+        )
 
         ; 1. BEGIN LAYER (Copper Top)
         wDU = utilToDesignUnits(padWidthMm)
@@ -38,36 +68,37 @@ procedure( svcCreateIpcSmdPadstack(padName padWidthMm padLengthMm smExpTotalMm)
         pmW = wDU
         pmL = lDU
 
-        ; 3. SOLDERMASK_TOP = PASTEMASK_TOP + g_IPC_SolderMaskExpTotalMm
-        smW = utilToDesignUnits(padWidthMm  + smExpTotalMm)
-        smL = utilToDesignUnits(padLengthMm + smExpTotalMm)
+        ; 3. SOLDERMASK_TOP = PASTEMASK_TOP + effSmExpMm
+        smW = utilToDesignUnits(padWidthMm  + effSmExpMm)
+        smL = utilToDesignUnits(padLengthMm + effSmExpMm)
 
+        ; Note: No "PIN/" prefix here; axlDBCreatePadStack adds it internally
         padList = list(
             make_axlPadStackPad(
-                ?layer "PIN/TOP"
+                ?layer "TOP"
                 ?type 'REGULAR
                 ?figure 'RECTANGLE
                 ?figureSize list(wDU lDU)
             )
             make_axlPadStackPad(
-                ?layer "PIN/PASTEMASK_TOP"
+                ?layer "PASTEMASK_TOP"
                 ?type 'REGULAR
                 ?figure 'RECTANGLE
                 ?figureSize list(pmW pmL)
             )
             make_axlPadStackPad(
-                ?layer "PIN/SOLDERMASK_TOP"
+                ?layer "SOLDERMASK_TOP"
                 ?type 'REGULAR
                 ?figure 'RECTANGLE
                 ?figureSize list(smW smL)
             )
         )
 
-        if( axlDBCreatePadStack(padName nil padList t) then
+        if( axlDBCreatePadStack(effName nil padList t) then
             ; Save .pad file to disk
             utilEnsureDir(g_Out_PadDir)
-            outPath = strcat(g_Out_PadDir "/" padName ".pad")
-            if( axlPadstackToDisk(padName outPath) then
+            outPath = strcat(g_Out_PadDir "/" effName ".pad")
+            if( axlPadstackToDisk(effName outPath) then
                 printf("[SERVICE] Saved padstack to disk: %s\n" outPath)
             else
                 printf("[SERVICE WARN] Created in DB, but failed to save .pad to disk: %s\n" outPath)
@@ -76,20 +107,20 @@ procedure( svcCreateIpcSmdPadstack(padName padWidthMm padLengthMm smExpTotalMm)
             logPath = strcat(g_Out_LogDir "/build.log")
             repoAppendLog(logPath sprintf(nil
                 "IPC_PAD_CREATE | Name=%s | Top=%.2fx%.2fmm | PM(1:1)=%.2fx%.2fmm | SM(+%.3fmm)=%.2fx%.2fmm | File=%s"
-                padName
+                effName
                 padWidthMm padLengthMm
                 padWidthMm padLengthMm
-                smExpTotalMm
-                (padWidthMm + smExpTotalMm) (padLengthMm + smExpTotalMm)
+                effSmExpMm
+                (padWidthMm + effSmExpMm) (padLengthMm + effSmExpMm)
                 outPath))
 
             printf("[SERVICE] Created SMD Padstack '%s' | Top/PM=%.2f x %.2f mm | SM=%.2f x %.2f mm.\n"
-                   padName padWidthMm padLengthMm
-                   (padWidthMm + smExpTotalMm) (padLengthMm + smExpTotalMm))
-            t
+                   effName padWidthMm padLengthMm
+                   (padWidthMm + effSmExpMm) (padLengthMm + effSmExpMm))
+            return(effName)
         else
-            printf("[SERVICE ERROR] Failed to create padstack '%s'.\n" padName)
-            nil
+            printf("[SERVICE ERROR] Failed to create padstack '%s'.\n" effName)
+            return(nil)
         )
     )
 )
@@ -99,15 +130,17 @@ procedure( svcCalcAndBuildIpc7351Pad(padName pkgType pitchMm
                                      lMin lMax sMin sMax wMin wMax
                                      createPad
                                      @optional (density nil) (aMax nil) (leadTolT1 nil))
-    let( (effDensity fabTol plcTol smExpTotalMm goals
-          jt jh js cyc rt rh rs swapZT_GH
-          jForZ jForG cL cS cW zRaw gRaw xRaw
-          zMax gMin xMax padLen padWid padCtr)
+    prog( (effDensity fabTol plcTol smExpTotalMm goals
+           jt jh js cyc rt rh rs swapZT_GH
+           jForZ jForG cL cS cW zRaw gRaw xRaw
+           zMax gMin xMax padLen padWid padCtr effPadName)
 
         effDensity   = if(density density g_IPC_DefaultDensity)
         fabTol       = g_IPC_FabTolMm
         plcTol       = g_IPC_PlacementTolMm
-        smExpTotalMm = g_IPC_SolderMaskExpTotalMm
+        smExpTotalMm = if(boundp('g_IPC_SolderMaskExpTotalMm) && g_IPC_SolderMaskExpTotalMm
+                          g_IPC_SolderMaskExpTotalMm
+                          0.127)
 
         goals = repoGetIpc7351Goals(pkgType effDensity pitchMm sMin aMax leadTolT1)
         if( !goals then return(nil))
@@ -139,13 +172,19 @@ procedure( svcCalcAndBuildIpc7351Pad(padName pkgType pitchMm
         padWid = xMax
         padCtr = (zMax + gMin) / 2.0
 
-        printf("[SERVICE] IPC-7351 (%s | %s | Pitch %.3fmm): Pad=%.2f x %.2f mm (Ctr=%.2f mm, Cyc=%.2f mm)\n"
-               pkgType effDensity pitchMm padWid padLen padCtr cyc)
+        ; --- [CHANGE 3] Generate dynamic r_WxL name ---
+        effPadName = if( !padName || padName == "" || upperCase(padName) == "AUTO"
+                         utilMakeIpcPadName(padWid padLen "r")
+                         padName )
+
+        printf("[SERVICE] IPC-7351 (%s | %s | Pitch %.3fmm): Name=%s | Pad=%.2f x %.2f mm (Ctr=%.2f mm, Cyc=%.2f mm)\n"
+               pkgType effDensity pitchMm effPadName padWid padLen padCtr cyc)
 
         if( createPad then
-            svcCreateIpcSmdPadstack(padName padWid padLen smExpTotalMm)
+            svcCreateIpcSmdPadstack(effPadName padWid padLen smExpTotalMm)
         )
 
-        list(zMax gMin xMax padLen padWid padCtr cyc)
+        ; --- [CHANGE 4] Return 8 items so nth(7 res) is effPadName ---
+        return(list(zMax gMin xMax padLen padWid padCtr cyc effPadName))
     )
 )
