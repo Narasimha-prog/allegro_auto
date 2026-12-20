@@ -1,0 +1,229 @@
+FILE_TYPE=FORM_DEFN VERSION=2
+FORM
+FIXED
+PORT 68 28
+HEADER "IPC-7351 & Footprint Wizard"
+
+POPUP <pkg_pop> "GULLWING" "GULLWING", "JLEAD" "JLEAD".
+POPUP <den_pop> "A" "A", "B" "B", "C" "C".
+
+TILE
+
+TABSET "tabs"
+FLOC 1 1
+TSSIZE 64 21
+
+TAB "1. Pad / Mode"
+  TEXT "Step 1: Select Pad Calculation Mode"
+    TLOC 3 1
+  ENDTEXT
+  FIELD mode_ipc
+    FLOC 4 3
+    CHECKLIST "IPC-7351 Auto" "mode_grp"
+  ENDFIELD
+  FIELD mode_man
+    FLOC 24 3
+    CHECKLIST "Manual Land Pattern" "mode_grp"
+  ENDFIELD
+
+  TEXT "Padstack Name:"
+    TLOC 3 6
+  ENDTEXT
+  FIELD pad_name
+    FLOC 20 6
+    STRFILLIN 24 40
+  ENDFIELD
+
+  TEXT "Package Type:"
+    TLOC 3 8
+  ENDTEXT
+  FIELD pkg_type
+    FLOC 20 8
+    ENUMSET 24
+    POP "pkg_pop"
+  ENDFIELD
+
+  TEXT "Density Level:"
+    TLOC 3 10
+  ENDTEXT
+  FIELD density
+    FLOC 20 10
+    ENUMSET 14
+    POP "den_pop"
+  ENDFIELD
+
+  TEXT "IPC Lead Dims (mm)  Min / Max:"
+    TLOC 3 12
+  ENDTEXT
+  TEXT "L:"
+    TLOC 4 14
+  ENDTEXT
+  FIELD l_min
+    FLOC 8 14
+    STRFILLIN 8 12
+  ENDFIELD
+  FIELD l_max
+    FLOC 18 14
+    STRFILLIN 8 12
+  ENDFIELD
+  TEXT "T:"
+    TLOC 28 14
+  ENDTEXT
+  FIELD t_min
+    FLOC 32 14
+    STRFILLIN 8 12
+  ENDFIELD
+  FIELD t_max
+    FLOC 42 14
+    STRFILLIN 8 12
+  ENDFIELD
+  TEXT "W:"
+    TLOC 4 16
+  ENDTEXT
+  FIELD w_min
+    FLOC 8 16
+    STRFILLIN 8 12
+  ENDFIELD
+  FIELD w_max
+    FLOC 18 16
+    STRFILLIN 8 12
+  ENDFIELD
+  TEXT "Manual Pad (W/L):"
+    TLOC 28 16
+  ENDTEXT
+  FIELD man_pad_w
+    FLOC 46 16
+    STRFILLIN 6 10
+  ENDFIELD
+  FIELD man_pad_l
+    FLOC 54 16
+    STRFILLIN 6 10
+  ENDFIELD
+ENDTAB
+
+TAB "2. Footprint & Assembly"
+  TEXT "Step 2: Two Pitches, Origin & Body (mm)"
+    TLOC 3 1
+  ENDTEXT
+  FIELD side_2
+    FLOC 4 3
+    CHECKLIST "2-Side (Dual / Chip / SOT)" "side_grp"
+  ENDFIELD
+  FIELD side_4
+    FLOC 32 3
+    CHECKLIST "4-Side (Quad / QFP / QFN)" "side_grp"
+  ENDFIELD
+
+  TEXT "Pitch X (cols/LR):"
+    TLOC 3 6
+  ENDTEXT
+  FIELD pitch_x
+    FLOC 21 6
+    STRFILLIN 9 12
+  ENDFIELD
+  TEXT "Pitch Y (rows/TB):"
+    TLOC 33 6
+  ENDTEXT
+  FIELD pitch_y
+    FLOC 51 6
+    STRFILLIN 9 12
+  ENDFIELD
+
+  TEXT "Row Span X (L-R):"
+    TLOC 3 8
+  ENDTEXT
+  FIELD row_ctr_x
+    FLOC 21 8
+    STRFILLIN 9 12
+  ENDFIELD
+  TEXT "Row Span Y (T-B):"
+    TLOC 33 8
+  ENDTEXT
+  FIELD row_ctr_y
+    FLOC 51 8
+    STRFILLIN 9 12
+  ENDFIELD
+
+  TEXT "Origin (X / Y):"
+    TLOC 3 10
+  ENDTEXT
+  FIELD orig_x
+    FLOC 21 10
+    STRFILLIN 9 12
+  ENDFIELD
+  FIELD orig_y
+    FLOC 33 10
+    STRFILLIN 9 12
+  ENDFIELD
+
+  TEXT "Assembly Top Body W/L:"
+    TLOC 3 12
+  ENDTEXT
+  FIELD body_w
+    FLOC 25 12
+    STRFILLIN 9 12
+  ENDFIELD
+  FIELD body_l
+    FLOC 36 12
+    STRFILLIN 9 12
+  ENDFIELD
+  TEXT "RefDes:"
+    TLOC 47 12
+  ENDTEXT
+  FIELD refdes
+    FLOC 54 12
+    STRFILLIN 6 10
+  ENDFIELD
+TEXT "Pkg Height Max:"
+    TLOC 3 18
+  ENDTEXT
+  FIELD pkg_height_max
+    FLOC 21 18
+    STRFILLIN 9 12
+  ENDFIELD
+  TEXT "Left / Right Pins:"
+    TLOC 3 14
+  ENDTEXT
+  FIELD left_pins
+    FLOC 21 14
+    STRFILLIN 19 120
+  ENDFIELD
+  FIELD right_pins
+    FLOC 41 14
+    STRFILLIN 19 120
+  ENDFIELD
+  TEXT "Bot / Top Pins (4S):"
+    TLOC 3 16
+  ENDTEXT
+  FIELD bot_pins
+    FLOC 21 16
+    STRFILLIN 19 120
+  ENDFIELD
+  FIELD top_pins
+    FLOC 41 16
+    STRFILLIN 19 120
+  ENDFIELD
+ENDTAB
+
+ENDTABSET
+
+FIELD status_txt
+  FLOC 2 23
+  STRFILLIN 44 80
+ENDFIELD
+
+FIELD btn_pad
+  FLOC 2 25
+  MENUBUTTON "Build Pad (Stop)" 18 2
+ENDFIELD
+FIELD btn_fp
+  FLOC 22 25
+  MENUBUTTON "Continue -> Footprint" 22 2
+ENDFIELD
+FIELD btn_close
+  FLOC 50 25
+  MENUBUTTON "Close" 12 2
+ENDFIELD
+
+ENDTILE
+ENDFORM

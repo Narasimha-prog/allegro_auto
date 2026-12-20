@@ -56,11 +56,14 @@ procedure( ctrlIpc7351Interactive()
             "12 - SO_NO_LEAD (SON)"
         )
         pkgIdx = axlUIMultipleChoice("Select IPC-7351 Package Type (Tables 3-2 to 3-14):" pkgOptions)
+
         if( !pkgIdx then
             printf("[CTRL] Cancelled.\n")
             return(nil)
         )
+
         pkgType = ctrlMapPkgChoice(sprintf(nil "%d" pkgIdx + 1))
+
 
         ; 2. Density Level popup menu (returns 0-based index or nil on Cancel)
         densityOptions = list(
@@ -68,6 +71,7 @@ procedure( ctrlIpc7351Interactive()
             "2 - B (Median  / Nominal)"
             "3 - C (Minimum / Least)"
         )
+
         densityIdx = axlUIMultipleChoice("Select Density Level:" densityOptions)
         if( !densityIdx then
             printf("[CTRL] Cancelled.\n")
