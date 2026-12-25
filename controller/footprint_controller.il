@@ -8,6 +8,17 @@ axlCmdRegister("fp_wizard" 'ctrlOpenWizard ?cmdType 'interactive)
 
 g_LastPinPad = nil
 
+; --- Helper: Collect skip flags for Stages 3..7 ---
+procedure( ctrlGetSkipFlags(form)
+    list(
+        axlFormGetField(form "chk_skip_assy")
+        axlFormGetField(form "chk_skip_silk")
+        axlFormGetField(form "chk_skip_pb")
+        axlFormGetField(form "chk_skip_refdes")
+        axlFormGetField(form "chk_skip_pin1")
+    )
+)
+
 ; --- Helper: Add a browsed .pad directory to Allegro padpath ---
 procedure( ctrlEnsurePadDirInPath(padFile)
     let( (parts fileName padDir curPadPath)
@@ -35,7 +46,7 @@ procedure( ctrlEnsurePrereqs(form)
             padName = axlFormGetField(form "pad_name")
             if( !axlLoadPadstack(padName) then
                 axlFormSetField(form "status_txt"
-                    sprintf(nil "ERROR: Pad '%s' not found (Build Pad or check Skip Pad)" padName))
+                    sprintf(nil "ERROR: Pad '%s' not found (Build Pad or check 1.Pad)" padName))
                 return(nil)
             )
         )
@@ -72,8 +83,10 @@ procedure( ctrlWizardCallback(form)
            lMin lMax tMin tMax sMin sMax wMin wMax
            manPadW manPadL res bodyW bodyL refDes
            leftPins rightPins topPins botPins
-           pkgHeightMax padWOut padLOut padRot fpOk
-           padFile basePadName pNum pPad pRot px py nNum)
+           pkgHeightMax padWOut padLOut padRot fpOk skipFlags
+           padFile basePadName dir pNum refPin pPad pRot ox oy px py)
+
+        skipFlags = ctrlGetSkipFlags(form)
 
         case( form->curField
 
@@ -82,7 +95,13 @@ procedure( ctrlWizardCallback(form)
                 return(t)
             )
 
-            ; Tab 2: Toggle "Same pad as above" for single-pin picker
+            ; Clear Ref Pin to return to Origin (half-pitch anchor) mode
+            ("btn_clear_ref"
+                axlFormSetField(form "ref_pin_num" "")
+                axlFormSetField(form "status_txt" "Anchor mode: next pin uses half-pitch from Origin")
+            )
+
+            ; Toggle "Same pad" reuse
             ("chk_same_pad"
                 if( axlFormGetField(form "chk_same_pad") then
                     when( g_LastPinPad
@@ -94,7 +113,7 @@ procedure( ctrlWizardCallback(form)
                 )
             )
 
-            ; Tab 2: Browse a different pad for a single pin
+            ; Browse and switch to ANY existing .pad file at any time
             ("btn_pick_pin_pad"
                 padFile = axlDMFileBrowse(nil nil
                     ?optFilters "Padstacks (*.pad)|*.pad|"
@@ -103,32 +122,45 @@ procedure( ctrlWizardCallback(form)
                     basePadName = ctrlEnsurePadDirInPath(padFile)
                     axlFormSetField(form "pad_name" basePadName)
                     axlFormSetField(form "chk_same_pad" nil)
-                    axlFormSetField(form "status_txt" sprintf(nil "Selected pad for pin: %s" basePadName))
+                    g_LastPinPad = basePadName
+                    axlFormSetField(form "status_txt"
+                        sprintf(nil "Active pad changed to: %s" basePadName))
                 )
             )
 
-            ; Tab 2: Place a single Connect pin live on canvas
-            ("btn_place_one_pin"
-                pNum = axlFormGetField(form "cur_pin_num")
-                pPad = if( axlFormGetField(form "chk_same_pad") && g_LastPinPad
-                           g_LastPinPad
-                           axlFormGetField(form "pad_name") )
-                pRot = atof(axlFormGetField(form "pad_rot"))
-                px   = atof(axlFormGetField(form "orig_x"))
-                py   = atof(axlFormGetField(form "orig_y"))
+            ; Freehand 4-direction relative / anchor pin buttons
+            (("btn_rel_left" "btn_rel_right" "btn_rel_above" "btn_rel_below")
+                dir = case( form->curField
+                    ("btn_rel_left"  "LEFT")
+                    ("btn_rel_right" "RIGHT")
+                    ("btn_rel_above" "ABOVE")
+                    ("btn_rel_below" "BELOW")
+                )
+                pNum   = axlFormGetField(form "cur_pin_num")
+                refPin = axlFormGetField(form "ref_pin_num")
+                pPad   = if( axlFormGetField(form "chk_same_pad") && g_LastPinPad
+                             g_LastPinPad
+                             axlFormGetField(form "pad_name") )
+                pRot   = atof(axlFormGetField(form "pad_rot"))
+                ox     = atof(axlFormGetField(form "orig_x"))
+                oy     = atof(axlFormGetField(form "orig_y"))
+                px     = atof(axlFormGetField(form "pitch_x"))
+                py     = atof(axlFormGetField(form "pitch_y"))
 
-                when( svcPlaceOnePinLive(pPad pNum px py pRot)
+                if( svcPlacePinRelative(pPad pNum dir refPin ox oy px py pRot) then
                     g_LastPinPad = pPad
-                    nNum = atoi(pNum)
-                    when( nNum > 0
-                        axlFormSetField(form "cur_pin_num" sprintf(nil "%d" (nNum + 1)))
-                    )
+                    axlFormSetField(form "ref_pin_num" pNum)
                     axlFormSetField(form "chk_same_pad" t)
-                    axlFormSetField(form "status_txt" sprintf(nil "Placed Connect Pin %s (%s)" pNum pPad))
+                    axlFormSetField(form "status_txt"
+                        sprintf(nil "Placed Pin %s (%s) %s of %s" pNum pPad dir
+                            (if (refPin && refPin != "") refPin "ORIGIN")))
+                else
+                    axlFormSetField(form "status_txt"
+                        sprintf(nil "ERROR: Could not place Pin %s" pNum))
                 )
             )
 
-            ; Stage 1: Build Pad & Save to Disk (IPC-7351 Auto or Manual)
+            ; Stage 1: Build Pad & Export to Disk
             ("btn_pad"
                 when( axlFormGetField(form "chk_skip_pad")
                     axlFormSetField(form "status_txt" "Skipped Stage 1: Pad Creation")
@@ -218,7 +250,7 @@ procedure( ctrlWizardCallback(form)
                 )
             )
 
-            ; Stage 2: Pin Placement (Ant Target — Connect Pins)
+            ; Stage 2: Pin Placement (Bulk / Ant Target)
             ("btn_step_pins"
                 when( axlFormGetField(form "chk_skip_pins")
                     axlFormSetField(form "status_txt" "Skipped Stage 2: Pin Placement (using live canvas)")
@@ -250,40 +282,56 @@ procedure( ctrlWizardCallback(form)
 
             ; Stage 3: Assembly Top (5.0 mil / 0.127 mm)
             ("btn_step_assy"
+                when( nth(0 skipFlags)
+                    axlFormSetField(form "status_txt" "Skipped Stage 3: ASSEMBLY_TOP")
+                    return(t)
+                )
                 unless( ctrlEnsurePrereqs(form) return(nil) )
                 origX = atof(axlFormGetField(form "orig_x"))
                 origY = atof(axlFormGetField(form "orig_y"))
                 bodyW = atof(axlFormGetField(form "body_w"))
                 bodyL = atof(axlFormGetField(form "body_l"))
-                svcTargetAssembly(origX origY bodyW bodyL)
+                svcTargetAssembly(origX origY bodyW bodyL skipFlags)
                 axlFormSetField(form "status_txt" "Stage 3 done: ASSEMBLY_TOP (5 mil)")
             )
 
             ; Stage 4: Silkscreen Top (6.0 mil / 0.1524 mm)
             ("btn_step_silk"
+                when( nth(1 skipFlags)
+                    axlFormSetField(form "status_txt" "Skipped Stage 4: SILKSCREEN_TOP")
+                    return(t)
+                )
                 unless( ctrlEnsurePrereqs(form) return(nil) )
                 origX = atof(axlFormGetField(form "orig_x"))
                 origY = atof(axlFormGetField(form "orig_y"))
                 bodyW = atof(axlFormGetField(form "body_w"))
                 bodyL = atof(axlFormGetField(form "body_l"))
-                svcTargetSilkscreen(origX origY bodyW bodyL)
+                svcTargetSilkscreen(origX origY bodyW bodyL skipFlags)
                 axlFormSetField(form "status_txt" "Stage 4 done: SILKSCREEN_TOP (6 mil)")
             )
 
             ; Stage 5: Place Bound Top
             ("btn_step_pb"
+                when( nth(2 skipFlags)
+                    axlFormSetField(form "status_txt" "Skipped Stage 5: PLACE_BOUND_TOP")
+                    return(t)
+                )
                 unless( ctrlEnsurePrereqs(form) return(nil) )
                 origX        = atof(axlFormGetField(form "orig_x"))
                 origY        = atof(axlFormGetField(form "orig_y"))
                 bodyW        = atof(axlFormGetField(form "body_w"))
                 bodyL        = atof(axlFormGetField(form "body_l"))
                 pkgHeightMax = atof(axlFormGetField(form "pkg_height_max"))
-                svcTargetPlaceBound(origX origY bodyW bodyL pkgHeightMax)
+                svcTargetPlaceBound(origX origY bodyW bodyL pkgHeightMax skipFlags)
                 axlFormSetField(form "status_txt" "Stage 5 done: PLACE_BOUND_TOP")
             )
 
             ; Stage 6: RefDes
             ("btn_step_refdes"
+                when( nth(3 skipFlags)
+                    axlFormSetField(form "status_txt" "Skipped Stage 6: REF DES")
+                    return(t)
+                )
                 unless( ctrlEnsurePrereqs(form) return(nil) )
                 origX        = atof(axlFormGetField(form "orig_x"))
                 origY        = atof(axlFormGetField(form "orig_y"))
@@ -291,12 +339,16 @@ procedure( ctrlWizardCallback(form)
                 bodyL        = atof(axlFormGetField(form "body_l"))
                 pkgHeightMax = atof(axlFormGetField(form "pkg_height_max"))
                 refDes       = axlFormGetField(form "refdes")
-                svcTargetRefDes(origX origY bodyW bodyL pkgHeightMax refDes)
+                svcTargetRefDes(origX origY bodyW bodyL pkgHeightMax refDes skipFlags)
                 axlFormSetField(form "status_txt" "Stage 6 done: REF DES")
             )
 
             ; Stage 7: Pin 1 Index (6.0 mil line circle, R = 0.10 mm)
             ("btn_step_pin1"
+                when( nth(4 skipFlags)
+                    axlFormSetField(form "status_txt" "Skipped Stage 7: PIN 1 INDEX")
+                    return(t)
+                )
                 unless( ctrlEnsurePrereqs(form) return(nil) )
                 origX        = atof(axlFormGetField(form "orig_x"))
                 origY        = atof(axlFormGetField(form "orig_y"))
@@ -304,7 +356,7 @@ procedure( ctrlWizardCallback(form)
                 bodyL        = atof(axlFormGetField(form "body_l"))
                 pkgHeightMax = atof(axlFormGetField(form "pkg_height_max"))
                 refDes       = axlFormGetField(form "refdes")
-                svcTargetPin1Index(origX origY bodyW bodyL pkgHeightMax refDes)
+                svcTargetPin1Index(origX origY bodyW bodyL pkgHeightMax refDes skipFlags)
                 axlFormSetField(form "status_txt" "Stage 7 done: PIN 1 INDEX (6 mil, R=0.1)")
             )
 
@@ -320,7 +372,7 @@ procedure( ctrlWizardCallback(form)
                 fpName       = axlFormGetField(form "fp_name")
                 padName      = axlFormGetField(form "pad_name")
                 fpOk = svcSaveAndCompileFootprint(
-                    origX origY bodyW bodyL pkgHeightMax refDes fpName padName
+                    origX origY bodyW bodyL pkgHeightMax refDes fpName padName skipFlags
                 )
                 if( fpOk then
                     axlFormSetField(form "status_txt" sprintf(nil "SAVED: %s.dra & .psm" fpName))
@@ -360,42 +412,48 @@ procedure( ctrlOpenWizard()
         g_LastPinPad = nil
 
         ; --- Tab 1 Defaults ---
-        axlFormSetField(form "mode_ipc"       t)
-        axlFormSetField(form "pad_name"       "AUTO")
-        axlFormSetField(form "pkg_type"       "GULLWING")
-        axlFormSetField(form "density"        g_IPC_DefaultDensity)
-        axlFormSetField(form "l_min"          "11.80")
-        axlFormSetField(form "l_max"          "12.20")
-        axlFormSetField(form "t_min"          "0.80")
-        axlFormSetField(form "t_max"          "1.00")
-        axlFormSetField(form "w_min"          "0.17")
-        axlFormSetField(form "w_max"          "0.27")
-        axlFormSetField(form "man_pad_w"      "0.30")
-        axlFormSetField(form "man_pad_l"      "1.20")
+        axlFormSetField(form "mode_ipc"        t)
+        axlFormSetField(form "pad_name"        "AUTO")
+        axlFormSetField(form "pkg_type"        "GULLWING")
+        axlFormSetField(form "density"         g_IPC_DefaultDensity)
+        axlFormSetField(form "l_min"           "11.80")
+        axlFormSetField(form "l_max"           "12.20")
+        axlFormSetField(form "t_min"           "0.80")
+        axlFormSetField(form "t_max"           "1.00")
+        axlFormSetField(form "w_min"           "0.17")
+        axlFormSetField(form "w_max"           "0.27")
+        axlFormSetField(form "man_pad_w"       "0.30")
+        axlFormSetField(form "man_pad_l"       "1.20")
 
         ; --- Tab 2 Defaults ---
-        axlFormSetField(form "side_2"         t)
-        axlFormSetField(form "chk_skip_pad"   nil)
-        axlFormSetField(form "chk_skip_pins"  nil)
-        axlFormSetField(form "fp_name"        "QFP_050_10x10")
-        axlFormSetField(form "pitch_x"        "0.50")
-        axlFormSetField(form "pitch_y"        "0.50")
-        axlFormSetField(form "row_ctr_x"      "5.40")
-        axlFormSetField(form "row_ctr_y"      "")
-        axlFormSetField(form "orig_x"         "0.00")
-        axlFormSetField(form "orig_y"         "0.00")
-        axlFormSetField(form "body_w"         "10.00")
-        axlFormSetField(form "body_l"         "10.00")
-        axlFormSetField(form "refdes"         "U*")
-        axlFormSetField(form "left_pins"      "nil 3 nil")
-        axlFormSetField(form "right_pins"     "1 nil 2")
-        axlFormSetField(form "bot_pins"       "")
-        axlFormSetField(form "top_pins"       "")
-        axlFormSetField(form "pkg_height_max" "1.20")
-        axlFormSetField(form "pad_rot"        "0")
-        axlFormSetField(form "cur_pin_num"    "1")
-        axlFormSetField(form "chk_same_pad"   nil)
-        axlFormSetField(form "status_txt"     "Idle")
+        axlFormSetField(form "side_2"          t)
+        axlFormSetField(form "chk_skip_pad"    nil)
+        axlFormSetField(form "chk_skip_pins"   nil)
+        axlFormSetField(form "chk_skip_assy"   nil)
+        axlFormSetField(form "chk_skip_silk"   nil)
+        axlFormSetField(form "chk_skip_pb"     nil)
+        axlFormSetField(form "chk_skip_refdes" nil)
+        axlFormSetField(form "chk_skip_pin1"   nil)
+        axlFormSetField(form "fp_name"         "QFP_050_10x10")
+        axlFormSetField(form "pitch_x"         "0.50")
+        axlFormSetField(form "pitch_y"         "0.50")
+        axlFormSetField(form "row_ctr_x"       "5.40")
+        axlFormSetField(form "row_ctr_y"       "")
+        axlFormSetField(form "orig_x"          "0.00")
+        axlFormSetField(form "orig_y"          "0.00")
+        axlFormSetField(form "body_w"          "10.00")
+        axlFormSetField(form "body_l"          "10.00")
+        axlFormSetField(form "refdes"          "U*")
+        axlFormSetField(form "left_pins"       "nil 3 nil")
+        axlFormSetField(form "right_pins"      "1 nil 2")
+        axlFormSetField(form "bot_pins"        "")
+        axlFormSetField(form "top_pins"        "")
+        axlFormSetField(form "pkg_height_max"  "1.20")
+        axlFormSetField(form "pad_rot"         "0")
+        axlFormSetField(form "cur_pin_num"     "1")
+        axlFormSetField(form "ref_pin_num"     "")
+        axlFormSetField(form "chk_same_pad"    nil)
+        axlFormSetField(form "status_txt"      "Idle")
 
         axlFormDisplay(form)
         return(t)

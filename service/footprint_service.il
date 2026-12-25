@@ -1,5 +1,7 @@
 ; ==============================================================================
 ; Service Layer: 7-Stage Ant-Style, Board-Driven IPC-7351 Footprint Builder
+; Supports disabling ANY individual stage via skipFlags list:
+;   (skipAssy skipSilk skipPb skipRefdes skipPin1)
 ; Line Widths & Geometry:
 ;   Stage 3 (ASSEMBLY_TOP)    : 5.0 mils (0.127 mm)
 ;   Stage 4 (SILKSCREEN_TOP)  : 6.0 mils (0.1524 mm), +10 mil (0.254 mm) clearance
@@ -69,13 +71,9 @@ procedure( svcExportPadToDisk(padName outDir)
     let( (ok oldDir)
         if( !isDir(outDir) then createDir(outDir) )
 
-        ; Temporarily switch working dir so axlPadstackToDisk writes into outDir
         oldDir = getWorkingDir()
         changeWorkingDir(outDir)
-
         ok = axlPadstackToDisk(padName)
-
-        ; Restore original working directory
         changeWorkingDir(oldDir)
 
         if( ok then
@@ -93,10 +91,7 @@ procedure( svcBuildManualSmdPad(padName padW padL outDir)
     let( (smExp padList psId)
         if( !isDir(outDir) then createDir(outDir) )
 
-        ; 1. Reuse if already in design DB (avoids SPMHDB-74)
         psId = axlLoadPadstack(padName)
-
-        ; 2. Otherwise create in design DB (RAM)
         unless( psId
             smExp = if( boundp('g_Rule_SolderMaskOversize) g_Rule_SolderMaskOversize 0.10 )
 
@@ -111,11 +106,9 @@ procedure( svcBuildManualSmdPad(padName padW padL outDir)
                     ?type 'REGULAR ?figure 'RECTANGLE
                     ?figureSize list(padW padL))
             )
-
             psId = axlDBCreatePadStack(padName nil padList t)
         )
 
-        ; 3. Export from DB (RAM) to disk (.pad file)
         if( psId then
             svcExportPadToDisk(padName outDir)
             psId
@@ -123,6 +116,25 @@ procedure( svcBuildManualSmdPad(padName padW padL outDir)
             printf("[PAD ERROR] Could not create or load padstack: %s\n" padName)
             nil
         )
+    )
+)
+
+; --- Helper: Find live (x y) of a specific pin number on canvas ---
+procedure( svcGetPinXY(pinNum)
+    let( (target sel found)
+        target = if( stringp(pinNum) pinNum sprintf(nil "%L" pinNum) )
+        axlClearSelSet()
+        axlSetFindFilter(?enabled list("NOALL" "PINS") ?onButtons list("NOALL" "PINS"))
+        axlAddSelectAll()
+        sel = axlGetSelSet()
+        axlClearSelSet()
+
+        foreach( pin sel
+            when( pin->number == target && pin->xy
+                found = pin->xy
+            )
+        )
+        found
     )
 )
 
@@ -202,36 +214,69 @@ procedure( svcLayerHasData(layerName)
     )
 )
 
-; --- Live Single-Pin Placement (Connect Pin) ---
-procedure( svcPlaceOnePinLive(pPad pNum x y rotDeg)
-    prog( (pinId)
+; --- Freehand 4-Direction Relative / Anchor Pin Placement ---
+procedure( svcPlacePinRelative(pPad pNum dir refPinNum
+                               origX origY pitchX pitchY rotDeg)
+    prog( (refXY rx ry x y)
         if( !axlLoadPadstack(pPad) then
             printf("[PIN ERROR] Pad '%s' not found in padpath.\n" pPad)
             return(nil)
         )
+        if( !pitchY || pitchY <= 0.0 then pitchY = pitchX )
 
-        pinId = svcCreateConnectPin(pPad x y rotDeg pNum)
-        if( pinId then
+        if( refPinNum && refPinNum != "" && refPinNum != "nil" then
+            refXY = svcGetPinXY(refPinNum)
+            if( !refXY then
+                printf("[PIN ERROR] Reference Pin '%s' not found on canvas.\n" refPinNum)
+                return(nil)
+            )
+            rx = car(refXY)
+            ry = cadr(refXY)
+
+            case( dir
+                ("LEFT"   x = rx - pitchX   y = ry)
+                ("RIGHT"  x = rx + pitchX   y = ry)
+                ("ABOVE"  x = rx            y = ry + pitchY)
+                ("BELOW"  x = rx            y = ry - pitchY)
+                (t        x = rx            y = ry)
+            )
+        else
+            case( dir
+                ("LEFT"   x = origX - (pitchX / 2.0)  y = origY)
+                ("RIGHT"  x = origX + (pitchX / 2.0)  y = origY)
+                ("ABOVE"  x = origX                   y = origY + (pitchY / 2.0))
+                ("BELOW"  x = origX                   y = origY - (pitchY / 2.0))
+                (t        x = origX                   y = origY)
+            )
+        )
+
+        if( svcCreateConnectPin(pPad x y rotDeg pNum) then
             axlVisibleUpdate(t)
             axlFlushDisplay()
             axlUIWUpdate(nil)
-            printf("[PIN LIVE] Placed Connect Pin %s (%s) at (%.2f, %.2f) rot=%.1f\n"
-                pNum pPad x y rotDeg)
+            printf("[PIN FREEHAND] Pin %s (%s) %s of %s -> (%.2f, %.2f)\n"
+                pNum pPad dir
+                (if (refPinNum && refPinNum != "") refPinNum "ORIGIN")
+                x y)
             return(t)
         else
-            printf("[PIN ERROR] Failed to create Pin %s.\n" pNum)
             return(nil)
         )
     )
 )
 
-; --- Bulk Pin Placement (Connect Pins, supports pin:padname & padRot) ---
+; --- Bulk Pin Placement (Odd/Even Centered, Vertical pitchY / Horizontal pitchX) ---
 procedure( svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
                             topPins botPins rowCtrY
                             @optional (origX 0.0) (origY 0.0)
                                       (pitchY 0.0) (padRot 0.0))
-    prog( (nL nR nT nB i py px yStart xStart pinSpec pNum pPad pRot)
-        if( pitchY <= 0.0 then pitchY = pitchX )
+    prog( (nL nR nT nB i py px yStart xStart effRowX effRowY
+           pinSpec pNum pPad pRot)
+        if( !pitchX || pitchX <= 0.0 then pitchX = 0.0 )
+        if( !pitchY || pitchY <= 0.0 then pitchY = pitchX )
+
+        effRowX = if( rowCtrX && rowCtrX > 0.0 rowCtrX (pitchX / 2.0) )
+        effRowY = if( rowCtrY && rowCtrY > 0.0 rowCtrY (pitchY / 2.0) )
 
         axlClearSelSet()
         axlSetFindFilter(?enabled list("ALL") ?onButtons list("ALL"))
@@ -244,7 +289,6 @@ procedure( svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
         nT = length(topPins)
         nB = length(botPins)
 
-        ; Left side (top to bottom)
         if( nL > 0 then
             yStart = origY + (((nL - 1) * pitchY) / 2.0)
             for( i 0 (nL - 1)
@@ -254,12 +298,11 @@ procedure( svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
                     pPad = cadr(pinSpec)
                     pRot = 0.0 + padRot
                     py   = yStart - (i * pitchY)
-                    svcCreateConnectPin(pPad (origX - rowCtrX) py pRot pNum)
+                    svcCreateConnectPin(pPad (origX - effRowX) py pRot pNum)
                 )
             )
         )
 
-        ; Right side (bottom to top)
         if( nR > 0 then
             yStart = origY - (((nR - 1) * pitchY) / 2.0)
             for( i 0 (nR - 1)
@@ -269,13 +312,12 @@ procedure( svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
                     pPad = cadr(pinSpec)
                     pRot = 180.0 + padRot
                     py   = yStart + (i * pitchY)
-                    svcCreateConnectPin(pPad (origX + rowCtrX) py pRot pNum)
+                    svcCreateConnectPin(pPad (origX + effRowX) py pRot pNum)
                 )
             )
         )
 
-        ; Bottom side (left to right)
-        if( nB > 0 && rowCtrY && rowCtrY > 0.0 then
+        if( nB > 0 then
             xStart = origX - (((nB - 1) * pitchX) / 2.0)
             for( i 0 (nB - 1)
                 pinSpec = svcParsePinSpec(nth(i botPins) padName)
@@ -284,13 +326,12 @@ procedure( svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
                     pPad = cadr(pinSpec)
                     pRot = 90.0 + padRot
                     px   = xStart + (i * pitchX)
-                    svcCreateConnectPin(pPad px (origY - rowCtrY) pRot pNum)
+                    svcCreateConnectPin(pPad px (origY - effRowY) pRot pNum)
                 )
             )
         )
 
-        ; Top side (right to left)
-        if( nT > 0 && rowCtrY && rowCtrY > 0.0 then
+        if( nT > 0 then
             xStart = origX + (((nT - 1) * pitchX) / 2.0)
             for( i 0 (nT - 1)
                 pinSpec = svcParsePinSpec(nth(i topPins) padName)
@@ -299,7 +340,7 @@ procedure( svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
                     pPad = cadr(pinSpec)
                     pRot = 270.0 + padRot
                     px   = xStart - (i * pitchX)
-                    svcCreateConnectPin(pPad px (origY + rowCtrY) pRot pNum)
+                    svcCreateConnectPin(pPad px (origY + effRowY) pRot pNum)
                 )
             )
         )
@@ -307,7 +348,8 @@ procedure( svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
         axlVisibleUpdate(t)
         axlFlushDisplay()
         axlUIWUpdate(nil)
-        printf("[SERVICE] Connect pins placed on canvas.\n")
+        printf("[SERVICE] Placed pins centered at (%.2f, %.2f) | effRowX=%.2f effRowY=%.2f\n"
+            origX origY effRowX effRowY)
         return(t)
     )
 )
@@ -334,209 +376,234 @@ procedure( svcTargetPins(padName leftPins rightPins rowCtrX pitchX
 )
 
 ; --- STAGE 3: ASSEMBLY_TOP (line width = 5.0 mils / 0.127 mm) ---
-procedure( svcTargetAssembly(origX origY bodyW bodyL)
-    if( svcLayerHasData("PACKAGE GEOMETRY/ASSEMBLY_TOP") then
-        printf("[ANT] Stage 3: ASSEMBLY_TOP already exists, skipping.\n")
+procedure( svcTargetAssembly(origX origY bodyW bodyL @optional skipFlags)
+    if( skipFlags && nth(0 skipFlags) then
+        printf("[ANT] Stage 3: ASSEMBLY_TOP disabled (skipped).\n")
         t
     else
-        let( (assyW halfW halfL pts)
-            assyW = 0.127
-            halfW = bodyW / 2.0
-            halfL = bodyL / 2.0
-
-            pts = svcMakeRectPath(origX origY halfW halfL)
-            axlDBCreateLine(pts assyW "PACKAGE GEOMETRY/ASSEMBLY_TOP")
-
-            axlVisibleUpdate(t)
-            axlFlushDisplay()
-            axlUIWUpdate(nil)
-            printf("[ANT] Stage 3: Built ASSEMBLY_TOP (5.0 mil / 0.127 mm): %.2fx%.2f mm\n" bodyW bodyL)
+        if( svcLayerHasData("PACKAGE GEOMETRY/ASSEMBLY_TOP") then
+            printf("[ANT] Stage 3: ASSEMBLY_TOP already exists, skipping.\n")
             t
+        else
+            let( (assyW halfW halfL pts)
+                assyW = 0.127
+                halfW = bodyW / 2.0
+                halfL = bodyL / 2.0
+
+                pts = svcMakeRectPath(origX origY halfW halfL)
+                axlDBCreateLine(pts assyW "PACKAGE GEOMETRY/ASSEMBLY_TOP")
+
+                axlVisibleUpdate(t)
+                axlFlushDisplay()
+                axlUIWUpdate(nil)
+                printf("[ANT] Stage 3: Built ASSEMBLY_TOP (5.0 mil / 0.127 mm): %.2fx%.2f mm\n" bodyW bodyL)
+                t
+            )
         )
     )
 )
 
 ; --- STAGE 4: SILKSCREEN_TOP (line width = 6.0 mils / 0.1524 mm) ---
-procedure( svcTargetSilkscreen(origX origY bodyW bodyL)
-    svcTargetAssembly(origX origY bodyW bodyL)
+procedure( svcTargetSilkscreen(origX origY bodyW bodyL @optional skipFlags)
+    svcTargetAssembly(origX origY bodyW bodyL skipFlags)
 
-    if( svcLayerHasData("PACKAGE GEOMETRY/SILKSCREEN_TOP") then
-        printf("[ANT] Stage 4: SILKSCREEN_TOP already exists, skipping.\n")
+    if( skipFlags && nth(1 skipFlags) then
+        printf("[ANT] Stage 4: SILKSCREEN_TOP disabled (skipped).\n")
         t
     else
-        let( (assyBounds pinBounds assyExtX assyExtY pinExtX pinExtY
-              silkW clearance10mil silkHalfW silkHalfL pts)
-
-            assyBounds = svcGetLayerBounds("PACKAGE GEOMETRY/ASSEMBLY_TOP")
-            if( assyBounds then
-                assyExtX = max(abs(nth(0 assyBounds) - origX) abs(nth(2 assyBounds) - origX))
-                assyExtY = max(abs(nth(1 assyBounds) - origY) abs(nth(3 assyBounds) - origY))
-            else
-                assyExtX = bodyW / 2.0
-                assyExtY = bodyL / 2.0
-            )
-
-            pinBounds = svcGetBoardPinBounds()
-            if( pinBounds then
-                pinExtX = max(abs(nth(0 pinBounds) - origX) abs(nth(2 pinBounds) - origX))
-                pinExtY = max(abs(nth(1 pinBounds) - origY) abs(nth(3 pinBounds) - origY))
-            else
-                pinExtX = 0.0
-                pinExtY = 0.0
-            )
-
-            clearance10mil = 0.254
-            silkW     = 0.1524
-            silkHalfW = max(assyExtX pinExtX) + clearance10mil
-            silkHalfL = max(assyExtY pinExtY) + clearance10mil
-
-            pts = svcMakeRectPath(origX origY silkHalfW silkHalfL)
-            axlDBCreateLine(pts silkW "PACKAGE GEOMETRY/SILKSCREEN_TOP")
-
-            axlVisibleUpdate(t)
-            axlFlushDisplay()
-            axlUIWUpdate(nil)
-            printf("[ANT] Stage 4: Built SILKSCREEN_TOP (6.0 mil / 0.1524 mm): %.2fx%.2f mm\n"
-                (silkHalfW * 2.0) (silkHalfL * 2.0))
+        if( svcLayerHasData("PACKAGE GEOMETRY/SILKSCREEN_TOP") then
+            printf("[ANT] Stage 4: SILKSCREEN_TOP already exists, skipping.\n")
             t
+        else
+            let( (assyBounds pinBounds assyExtX assyExtY pinExtX pinExtY
+                  silkW clearance10mil silkHalfW silkHalfL pts)
+
+                assyBounds = svcGetLayerBounds("PACKAGE GEOMETRY/ASSEMBLY_TOP")
+                if( assyBounds then
+                    assyExtX = max(abs(nth(0 assyBounds) - origX) abs(nth(2 assyBounds) - origX))
+                    assyExtY = max(abs(nth(1 assyBounds) - origY) abs(nth(3 assyBounds) - origY))
+                else
+                    assyExtX = bodyW / 2.0
+                    assyExtY = bodyL / 2.0
+                )
+
+                pinBounds = svcGetBoardPinBounds()
+                if( pinBounds then
+                    pinExtX = max(abs(nth(0 pinBounds) - origX) abs(nth(2 pinBounds) - origX))
+                    pinExtY = max(abs(nth(1 pinBounds) - origY) abs(nth(3 pinBounds) - origY))
+                else
+                    pinExtX = 0.0
+                    pinExtY = 0.0
+                )
+
+                clearance10mil = 0.254
+                silkW     = 0.1524
+                silkHalfW = max(assyExtX pinExtX) + clearance10mil
+                silkHalfL = max(assyExtY pinExtY) + clearance10mil
+
+                pts = svcMakeRectPath(origX origY silkHalfW silkHalfL)
+                axlDBCreateLine(pts silkW "PACKAGE GEOMETRY/SILKSCREEN_TOP")
+
+                axlVisibleUpdate(t)
+                axlFlushDisplay()
+                axlUIWUpdate(nil)
+                printf("[ANT] Stage 4: Built SILKSCREEN_TOP (6.0 mil / 0.1524 mm): %.2fx%.2f mm\n"
+                    (silkHalfW * 2.0) (silkHalfL * 2.0))
+                t
+            )
         )
     )
 )
 
 ; --- STAGE 5: PLACE_BOUND_TOP (Silkscreen + Courtyard Margin) ---
-procedure( svcTargetPlaceBound(origX origY bodyW bodyL pkgHeightMax)
-    svcTargetSilkscreen(origX origY bodyW bodyL)
+procedure( svcTargetPlaceBound(origX origY bodyW bodyL pkgHeightMax @optional skipFlags)
+    svcTargetSilkscreen(origX origY bodyW bodyL skipFlags)
 
-    if( svcLayerHasData("PACKAGE GEOMETRY/PLACE_BOUND_TOP") then
-        printf("[ANT] Stage 5: PLACE_BOUND_TOP already exists, skipping.\n")
+    if( skipFlags && nth(2 skipFlags) then
+        printf("[ANT] Stage 5: PLACE_BOUND_TOP disabled (skipped).\n")
         t
     else
-        let( (silkBounds pbMargin pbHalfW pbHalfL pbShape)
-            pbMargin   = if( boundp('g_Rule_CourtyardMargin) g_Rule_CourtyardMargin 0.25 )
-            silkBounds = svcGetLayerBounds("PACKAGE GEOMETRY/SILKSCREEN_TOP")
-
-            if( silkBounds then
-                pbHalfW = max(abs(nth(0 silkBounds) - origX) abs(nth(2 silkBounds) - origX)) + pbMargin
-                pbHalfL = max(abs(nth(1 silkBounds) - origY) abs(nth(3 silkBounds) - origY)) + pbMargin
-            else
-                pbHalfW = (bodyW / 2.0) + pbMargin
-                pbHalfL = (bodyL / 2.0) + pbMargin
-            )
-
-            pbShape = axlDBCreateRectangle(
-                list(
-                    list((origX - pbHalfW) (origY - pbHalfL))
-                    list((origX + pbHalfW) (origY + pbHalfL))
-                )
-                t
-                "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
-            )
-            when( pbShape && pkgHeightMax > 0.0
-                axlDBAddProp(car(pbShape)
-                    list(list("PACKAGE_HEIGHT_MAX" sprintf(nil "%.2f mm" pkgHeightMax))))
-            )
-
-            axlVisibleUpdate(t)
-            axlFlushDisplay()
-            axlUIWUpdate(nil)
-            printf("[ANT] Stage 5: Built PLACE_BOUND_TOP: %.2fx%.2f mm\n"
-                (pbHalfW * 2.0) (pbHalfL * 2.0))
+        if( svcLayerHasData("PACKAGE GEOMETRY/PLACE_BOUND_TOP") then
+            printf("[ANT] Stage 5: PLACE_BOUND_TOP already exists, skipping.\n")
             t
+        else
+            let( (silkBounds pbMargin pbHalfW pbHalfL pbShape)
+                pbMargin   = if( boundp('g_Rule_CourtyardMargin) g_Rule_CourtyardMargin 0.25 )
+                silkBounds = svcGetLayerBounds("PACKAGE GEOMETRY/SILKSCREEN_TOP")
+
+                if( silkBounds then
+                    pbHalfW = max(abs(nth(0 silkBounds) - origX) abs(nth(2 silkBounds) - origX)) + pbMargin
+                    pbHalfL = max(abs(nth(1 silkBounds) - origY) abs(nth(3 silkBounds) - origY)) + pbMargin
+                else
+                    pbHalfW = (bodyW / 2.0) + pbMargin
+                    pbHalfL = (bodyL / 2.0) + pbMargin
+                )
+
+                pbShape = axlDBCreateRectangle(
+                    list(
+                        list((origX - pbHalfW) (origY - pbHalfL))
+                        list((origX + pbHalfW) (origY + pbHalfL))
+                    )
+                    t
+                    "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
+                )
+                when( pbShape && pkgHeightMax > 0.0
+                    axlDBAddProp(car(pbShape)
+                        list(list("PACKAGE_HEIGHT_MAX" sprintf(nil "%.2f mm" pkgHeightMax))))
+                )
+
+                axlVisibleUpdate(t)
+                axlFlushDisplay()
+                axlUIWUpdate(nil)
+                printf("[ANT] Stage 5: Built PLACE_BOUND_TOP: %.2fx%.2f mm\n"
+                    (pbHalfW * 2.0) (pbHalfL * 2.0))
+                t
+            )
         )
     )
 )
 
 ; --- STAGE 6: REF DES (Assembly at center, Silk above Place Bound top) ---
-procedure( svcTargetRefDes(origX origY bodyW bodyL pkgHeightMax refDes)
-    svcTargetPlaceBound(origX origY bodyW bodyL pkgHeightMax)
+procedure( svcTargetRefDes(origX origY bodyW bodyL pkgHeightMax refDes @optional skipFlags)
+    svcTargetPlaceBound(origX origY bodyW bodyL pkgHeightMax skipFlags)
 
-    when( refDes && refDes != ""
-        let( (pbBounds pbTopY textOrient assyOrient)
-            pbBounds = svcGetLayerBounds("PACKAGE GEOMETRY/PLACE_BOUND_TOP")
-            pbTopY   = if( pbBounds
-                           nth(3 pbBounds)
-                           (origY + (bodyL / 2.0)) )
+    if( skipFlags && nth(3 skipFlags) then
+        printf("[ANT] Stage 6: REF DES disabled (skipped).\n")
+        t
+    else
+        when( refDes && refDes != ""
+            let( (pbBounds pbTopY textOrient assyOrient)
+                pbBounds = svcGetLayerBounds("PACKAGE GEOMETRY/PLACE_BOUND_TOP")
+                pbTopY   = if( pbBounds
+                               nth(3 pbBounds)
+                               (origY + (bodyL / 2.0)) )
 
-            unless( svcLayerHasData("REF DES/SILKSCREEN_TOP")
-                textOrient = make_axlTextOrientation(
-                    ?textBlock if( boundp('g_Rule_SilkRefDesTextBlock) g_Rule_SilkRefDesTextBlock "3" )
-                    ?rotation 0.0 ?mirrored nil ?justify "center"
+                unless( svcLayerHasData("REF DES/SILKSCREEN_TOP")
+                    textOrient = make_axlTextOrientation(
+                        ?textBlock if( boundp('g_Rule_SilkRefDesTextBlock) g_Rule_SilkRefDesTextBlock "3" )
+                        ?rotation 0.0 ?mirrored nil ?justify "center"
+                    )
+                    axlDBCreateText(
+                        refDes
+                        list(origX (pbTopY + 1.0))
+                        textOrient
+                        "REF DES/SILKSCREEN_TOP"
+                        nil
+                    )
                 )
-                axlDBCreateText(
-                    refDes
-                    list(origX (pbTopY + 1.0))
-                    textOrient
-                    "REF DES/SILKSCREEN_TOP"
-                    nil
+
+                unless( svcLayerHasData("REF DES/ASSEMBLY_TOP")
+                    assyOrient = make_axlTextOrientation(
+                        ?textBlock if( boundp('g_Rule_AssyRefDesTextBlock) g_Rule_AssyRefDesTextBlock
+                                       if( boundp('g_Rule_SilkRefDesTextBlock) g_Rule_SilkRefDesTextBlock "3" ) )
+                        ?rotation 0.0 ?mirrored nil ?justify "center"
+                    )
+                    axlDBCreateText(
+                        refDes
+                        list(origX origY)
+                        assyOrient
+                        "REF DES/ASSEMBLY_TOP"
+                        nil
+                    )
                 )
+
+                axlVisibleUpdate(t)
+                axlFlushDisplay()
+                axlUIWUpdate(nil)
+                printf("[ANT] Stage 6: Built REF DES labels.\n")
             )
-
-            unless( svcLayerHasData("REF DES/ASSEMBLY_TOP")
-                assyOrient = make_axlTextOrientation(
-                    ?textBlock if( boundp('g_Rule_AssyRefDesTextBlock) g_Rule_AssyRefDesTextBlock
-                                   if( boundp('g_Rule_SilkRefDesTextBlock) g_Rule_SilkRefDesTextBlock "3" ) )
-                    ?rotation 0.0 ?mirrored nil ?justify "center"
-                )
-                axlDBCreateText(
-                    refDes
-                    list(origX origY)
-                    assyOrient
-                    "REF DES/ASSEMBLY_TOP"
-                    nil
-                )
-            )
-
-            axlVisibleUpdate(t)
-            axlFlushDisplay()
-            axlUIWUpdate(nil)
-            printf("[ANT] Stage 6: Built REF DES labels.\n")
         )
+        t
     )
-    t
 )
 
 ; --- STAGE 7: PIN 1 INDEX (line circle, width = 6.0 mils / 0.1524 mm, R = 0.10 mm) ---
-procedure( svcTargetPin1Index(origX origY bodyW bodyL pkgHeightMax refDes)
-    svcTargetRefDes(origX origY bodyW bodyL pkgHeightMax refDes)
+procedure( svcTargetPin1Index(origX origY bodyW bodyL pkgHeightMax refDes @optional skipFlags)
+    svcTargetRefDes(origX origY bodyW bodyL pkgHeightMax refDes skipFlags)
 
-    let( (pinBounds p1X p1Y silkBounds assyBounds silkHalfW assyHalfW
-          offSilk offAssy indexLineW indexRad)
-        pinBounds = svcGetBoardPinBounds()
-        p1X = if( pinBounds nth(4 pinBounds) nil )
-        p1Y = if( pinBounds nth(5 pinBounds) nil )
+    if( skipFlags && nth(4 skipFlags) then
+        printf("[ANT] Stage 7: PIN 1 INDEX disabled (skipped).\n")
+        t
+    else
+        let( (pinBounds p1X p1Y silkBounds assyBounds silkHalfW assyHalfW
+              offSilk offAssy indexLineW indexRad)
+            pinBounds = svcGetBoardPinBounds()
+            p1X = if( pinBounds nth(4 pinBounds) nil )
+            p1Y = if( pinBounds nth(5 pinBounds) nil )
 
-        when( p1X && p1Y
-            silkBounds = svcGetLayerBounds("PACKAGE GEOMETRY/SILKSCREEN_TOP")
-            silkHalfW  = if( silkBounds
-                             max(abs(nth(0 silkBounds) - origX) abs(nth(2 silkBounds) - origX))
-                             (bodyW / 2.0) )
+            when( p1X && p1Y
+                silkBounds = svcGetLayerBounds("PACKAGE GEOMETRY/SILKSCREEN_TOP")
+                silkHalfW  = if( silkBounds
+                                 max(abs(nth(0 silkBounds) - origX) abs(nth(2 silkBounds) - origX))
+                                 (bodyW / 2.0) )
 
-            assyBounds = svcGetLayerBounds("PACKAGE GEOMETRY/ASSEMBLY_TOP")
-            assyHalfW  = if( assyBounds
-                             max(abs(nth(0 assyBounds) - origX) abs(nth(2 assyBounds) - origX))
-                             (bodyW / 2.0) )
+                assyBounds = svcGetLayerBounds("PACKAGE GEOMETRY/ASSEMBLY_TOP")
+                assyHalfW  = if( assyBounds
+                                 max(abs(nth(0 assyBounds) - origX) abs(nth(2 assyBounds) - origX))
+                                 (bodyW / 2.0) )
 
-            indexLineW = 0.1524
-            indexRad   = 0.10
+                indexLineW = 0.1524
+                indexRad   = 0.10
 
-            offSilk = if( p1X < origX (origX - silkHalfW - 0.35) (origX + silkHalfW + 0.35) )
-            offAssy = if( p1X < origX (origX - assyHalfW + 0.5)  (origX + assyHalfW - 0.5)  )
+                offSilk = if( p1X < origX (origX - silkHalfW - 0.35) (origX + silkHalfW + 0.35) )
+                offAssy = if( p1X < origX (origX - assyHalfW + 0.5)  (origX + assyHalfW - 0.5)  )
 
-            axlDBCreateCircle(list(list(offSilk p1Y) indexRad) indexLineW "PACKAGE GEOMETRY/SILKSCREEN_TOP")
-            axlDBCreateCircle(list(list(offAssy p1Y) indexRad) indexLineW "PACKAGE GEOMETRY/ASSEMBLY_TOP")
+                axlDBCreateCircle(list(list(offSilk p1Y) indexRad) indexLineW "PACKAGE GEOMETRY/SILKSCREEN_TOP")
+                axlDBCreateCircle(list(list(offAssy p1Y) indexRad) indexLineW "PACKAGE GEOMETRY/ASSEMBLY_TOP")
 
-            axlVisibleUpdate(t)
-            axlFlushDisplay()
-            axlUIWUpdate(nil)
-            printf("[ANT] Stage 7: Built PIN 1 INDEX circles (6.0 mil / 0.1524 mm, R=0.10 mm).\n")
+                axlVisibleUpdate(t)
+                axlFlushDisplay()
+                axlUIWUpdate(nil)
+                printf("[ANT] Stage 7: Built PIN 1 INDEX circles (6.0 mil / 0.1524 mm, R=0.10 mm).\n")
+            )
         )
+        t
     )
-    t
 )
 
-; --- Final Action: Save .dra & Compile .psm (ensures Stage 7 completes first) ---
-procedure( svcSaveAndCompileFootprint(origX origY bodyW bodyL pkgHeightMax refDes fpName padName)
-    svcTargetPin1Index(origX origY bodyW bodyL pkgHeightMax refDes)
+; --- Final Action: Save .dra & Compile .psm (respects all skipFlags) ---
+procedure( svcSaveAndCompileFootprint(origX origY bodyW bodyL pkgHeightMax refDes fpName padName @optional skipFlags)
+    svcTargetPin1Index(origX origY bodyW bodyL pkgHeightMax refDes skipFlags)
 
     let( (effFpName fpDir draPath psmPath draOk psmOk)
         effFpName = if( fpName && fpName != "" fpName padName )
