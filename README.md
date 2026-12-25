@@ -29,3 +29,15 @@ allegro_auto/
     ├── padstacks/                  # Compiled .pad library files
     ├── symbols/                    # Compiled .dra and .psm footprint files
     └── logs/                       # Generation audit logs & DRC reports
+Entered Body (bodyW, bodyL) ──▶ ASSEMBLY_TOP
+                                      │
+Live Board PINS ──────────────────────┼──▶ SILKSCREEN_TOP (max + 0.254 mm)
+                                                │
+                                                ▼
+                                         PLACE_BOUND_TOP (+ margin)
+                                                │
+                                                ▼
+                                             REF DES
+                                                │
+                                                ▼
+                                           PIN 1 INDEX

@@ -1,20 +1,21 @@
 FILE_TYPE=FORM_DEFN VERSION=2
 FORM
 FIXED
-PORT 68 28
+PORT 68 38
 HEADER "IPC-7351 & Footprint Wizard"
 
 POPUP <pkg_pop> "GULLWING" "GULLWING", "JLEAD" "JLEAD".
 POPUP <den_pop> "A" "A", "B" "B", "C" "C".
+POPUP <rot_pop> "0" "0", "90" "90", "180" "180", "270" "270".
 
 TILE
 
 TABSET "tabs"
 FLOC 1 1
-TSSIZE 64 21
+TSSIZE 64 28
 
 TAB "1. Pad / Mode"
-  TEXT "Step 1: Select Pad Calculation Mode"
+  TEXT "Step 1: Select Pad Calculation Mode (Saves to Disk)"
     TLOC 3 1
   ENDTEXT
   FIELD mode_ipc
@@ -31,7 +32,7 @@ TAB "1. Pad / Mode"
   ENDTEXT
   FIELD pad_name
     FLOC 20 6
-    STRFILLIN 24 40
+    STRFILLIN 38 40
   ENDFIELD
 
   TEXT "Package Type:"
@@ -122,119 +123,184 @@ TAB "2. Footprint and Assembly"
     CHECKLIST "4-Side (Quad / QFP / QFN)" "side_grp"
   ENDFIELD
 
-  TEXT "Footprint Name:"
-    TLOC 33 6
-  ENDTEXT
-  FIELD fp_name
-    FLOC 49 6
-    STRFILLIN 12 40
+  FIELD chk_skip_pad
+    FLOC 4 5
+    CHECKLIST "Skip Pad Creation"
+  ENDFIELD
+  FIELD chk_skip_pins
+    FLOC 26 5
+    CHECKLIST "Skip Pin Placement (Use Canvas)"
   ENDFIELD
 
   TEXT "Pitch Y (rows/TB):"
-    TLOC 3 6
-  ENDTEXT
-  FIELD pitch_y
-    FLOC 21 6
-    STRFILLIN 9 12
-  ENDFIELD
-
-  TEXT "Row Span X (L-R):"
     TLOC 3 8
   ENDTEXT
-  FIELD row_ctr_x
+  FIELD pitch_y
     FLOC 21 8
     STRFILLIN 9 12
   ENDFIELD
-  TEXT "Row Span Y (T-B):"
+  TEXT "Footprint Name:"
     TLOC 33 8
   ENDTEXT
+  FIELD fp_name
+    FLOC 49 8
+    STRFILLIN 12 40
+  ENDFIELD
+
+  TEXT "Row Span X (L-R):"
+    TLOC 3 10
+  ENDTEXT
+  FIELD row_ctr_x
+    FLOC 21 10
+    STRFILLIN 9 12
+  ENDFIELD
+  TEXT "Row Span Y (T-B):"
+    TLOC 33 10
+  ENDTEXT
   FIELD row_ctr_y
-    FLOC 51 8
+    FLOC 51 10
     STRFILLIN 9 12
   ENDFIELD
 
   TEXT "Origin (X / Y):"
-    TLOC 3 10
+    TLOC 3 12
   ENDTEXT
   FIELD orig_x
-    FLOC 21 10
+    FLOC 21 12
     STRFILLIN 9 12
   ENDFIELD
   FIELD orig_y
-    FLOC 33 10
+    FLOC 33 12
     STRFILLIN 9 12
   ENDFIELD
 
   TEXT "Assembly Top Body W/L:"
-    TLOC 3 12
+    TLOC 3 14
   ENDTEXT
   FIELD body_w
-    FLOC 25 12
+    FLOC 25 14
     STRFILLIN 9 12
   ENDFIELD
   FIELD body_l
-    FLOC 36 12
+    FLOC 36 14
     STRFILLIN 9 12
   ENDFIELD
   TEXT "RefDes:"
-    TLOC 47 12
+    TLOC 47 14
   ENDTEXT
   FIELD refdes
-    FLOC 54 12
+    FLOC 54 14
     STRFILLIN 6 10
   ENDFIELD
 
   TEXT "Left / Right Pins:"
-    TLOC 3 14
-  ENDTEXT
-  FIELD left_pins
-    FLOC 21 14
-    STRFILLIN 19 120
-  ENDFIELD
-  FIELD right_pins
-    FLOC 41 14
-    STRFILLIN 19 120
-  ENDFIELD
-
-  TEXT "Bot / Top Pins (4S):"
     TLOC 3 16
   ENDTEXT
-  FIELD bot_pins
+  FIELD left_pins
     FLOC 21 16
     STRFILLIN 19 120
   ENDFIELD
-  FIELD top_pins
+  FIELD right_pins
     FLOC 41 16
     STRFILLIN 19 120
   ENDFIELD
 
-  TEXT "Pkg Height Max:"
+  TEXT "Bot / Top Pins (4S):"
     TLOC 3 18
   ENDTEXT
-  FIELD pkg_height_max
+  FIELD bot_pins
     FLOC 21 18
+    STRFILLIN 19 120
+  ENDFIELD
+  FIELD top_pins
+    FLOC 41 18
+    STRFILLIN 19 120
+  ENDFIELD
+
+  TEXT "Pkg Height Max:"
+    TLOC 3 20
+  ENDTEXT
+  FIELD pkg_height_max
+    FLOC 21 20
     STRFILLIN 9 12
+  ENDFIELD
+
+  TEXT "Pad Rotate:"
+    TLOC 33 20
+  ENDTEXT
+  FIELD pad_rot
+    FLOC 47 20
+    ENUMSET 10
+    POP "rot_pop"
+  ENDFIELD
+
+  TEXT "Single Pin Placement (Live):"
+    TLOC 3 22
+  ENDTEXT
+  TEXT "Pin #:"
+    TLOC 3 24
+  ENDTEXT
+  FIELD cur_pin_num
+    FLOC 10 24
+    STRFILLIN 5 10
+  ENDFIELD
+  FIELD chk_same_pad
+    FLOC 17 24
+    CHECKLIST "Same pad as above"
+  ENDFIELD
+  FIELD btn_pick_pin_pad
+    FLOC 37 24
+    MENUBUTTON "Browse Pad" 11 2
+  ENDFIELD
+  FIELD btn_place_one_pin
+    FLOC 49 24
+    MENUBUTTON "Place Pin" 10 2
   ENDFIELD
 ENDTAB
 
 ENDTABSET
 
 FIELD status_txt
-  FLOC 2 23
-  STRFILLIN 44 80
+  FLOC 2 30
+  STRFILLIN 62 80
 ENDFIELD
 
 FIELD btn_pad
-  FLOC 2 25
-  MENUBUTTON "Build Pad (Stop)" 18 2
+  FLOC 2 32
+  MENUBUTTON "1. Build Pad" 14 2
 ENDFIELD
-FIELD btn_fp
-  FLOC 22 25
-  MENUBUTTON "Continue -> Footprint" 22 2
+FIELD btn_step_pins
+  FLOC 17 32
+  MENUBUTTON "2. Place Pins" 14 2
+ENDFIELD
+FIELD btn_step_assy
+  FLOC 32 32
+  MENUBUTTON "3. Assembly" 13 2
+ENDFIELD
+FIELD btn_step_silk
+  FLOC 46 32
+  MENUBUTTON "4. Silkscreen" 14 2
+ENDFIELD
+
+FIELD btn_step_pb
+  FLOC 2 34
+  MENUBUTTON "5. PlaceBound" 14 2
+ENDFIELD
+FIELD btn_step_refdes
+  FLOC 17 34
+  MENUBUTTON "6. RefDes" 11 2
+ENDFIELD
+FIELD btn_step_pin1
+  FLOC 29 34
+  MENUBUTTON "7. Pin1 Index" 14 2
+ENDFIELD
+FIELD btn_save_fp
+  FLOC 44 34
+  MENUBUTTON "Save .dra/.psm" 15 2
 ENDFIELD
 FIELD btn_close
-  FLOC 50 25
-  MENUBUTTON "Close" 12 2
+  FLOC 60 34
+  MENUBUTTON "Close" 7 2
 ENDFIELD
 
 ENDTILE

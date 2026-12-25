@@ -17,6 +17,7 @@ procedure( utilEnsureDir(dirPath)
 
 ; --- Rounding Helpers ---
 procedure( utilRoundToStep(val step)
+
     round(val / step) * step
 )
 
@@ -29,7 +30,7 @@ procedure( utilApplyIpcRound(val mode)
     )
 )
 
-; --- [CHANGE 1] Dynamic Padstack Name Helper (e.g., 0.30 x 1.91 mm -> "r_030x191") ---
+; --- Dynamic Padstack Name Helper (e.g., 0.30 x 1.91 mm -> "r_030x191") ---
 procedure( utilMakeIpcPadName(padWidMm padLenMm @optional (prefix "r"))
     let( (wInt lInt)
         wInt = round(padWidMm * 100.0)
@@ -48,7 +49,7 @@ procedure( svcCreateIpcSmdPadstack(padName padWidthMm padLengthMm @optional (smE
             return(nil)
         )
 
-        ; --- [CHANGE 2] Auto-name if blank/AUTO + default 5 mil SM + reuse check ---
+        ; Auto-name if blank/AUTO + default 5 mil SM + reuse check
         effName = if( !padName || padName == "" || upperCase(padName) == "AUTO"
                       utilMakeIpcPadName(padWidthMm padLengthMm "r")
                       padName )
@@ -133,7 +134,7 @@ procedure( svcCalcAndBuildIpc7351Pad(padName pkgType pitchMm
     prog( (effDensity fabTol plcTol smExpTotalMm goals
            jt jh js cyc rt rh rs swapZT_GH
            jForZ jForG cL cS cW zRaw gRaw xRaw
-           zMax gMin xMax padLen padWid padCtr effPadName)
+           zMax gMin xMax padLen padWid padCtr effPadName createdName)
 
         effDensity   = if(density density g_IPC_DefaultDensity)
         fabTol       = g_IPC_FabTolMm
@@ -172,7 +173,7 @@ procedure( svcCalcAndBuildIpc7351Pad(padName pkgType pitchMm
         padWid = xMax
         padCtr = (zMax + gMin) / 2.0
 
-        ; --- [CHANGE 3] Generate dynamic r_WxL name ---
+        ; Generate dynamic r_WxL name if blank or AUTO
         effPadName = if( !padName || padName == "" || upperCase(padName) == "AUTO"
                          utilMakeIpcPadName(padWid padLen "r")
                          padName )
@@ -181,10 +182,14 @@ procedure( svcCalcAndBuildIpc7351Pad(padName pkgType pitchMm
                pkgType effDensity pitchMm effPadName padWid padLen padCtr cyc)
 
         if( createPad then
-            svcCreateIpcSmdPadstack(effPadName padWid padLen smExpTotalMm)
+            createdName = svcCreateIpcSmdPadstack(effPadName padWid padLen smExpTotalMm)
+            if( !createdName then
+                return(nil)
+            )
+            effPadName = createdName
         )
 
-        ; --- [CHANGE 4] Return 8 items so nth(7 res) is effPadName ---
+        ; Return 8 items so nth(7 res) is effPadName
         return(list(zMax gMin xMax padLen padWid padCtr cyc effPadName))
     )
 )
