@@ -40,32 +40,87 @@ procedure( svcParsePinSpec(spec defaultPad)
     )
 )
 
-; --- Stage 1 Helper: Build & Save Manual Rectangular SMD Padstack to Disk ---
-procedure( svcBuildManualSmdPad(padName padW padL outDir)
-    let( (smExp padList psId outFile ok)
-        if( !isDir(outDir) then createDir(outDir) )
-        smExp = if( boundp('g_Rule_SolderMaskOversize) g_Rule_SolderMaskOversize 0.10 )
+; --- Helper: Guaranteed Connect Pin (with pin number, NOT mechanical) ---
+procedure( svcCreateConnectPin(pPad x y rotDeg pNum)
+    let( (numStr pinText)
+        numStr = if( stringp(pNum) pNum sprintf(nil "%L" pNum) )
 
-        padList = list(
-            make_axlPadStackPad(?layer "TOP"
-                ?type 'REGULAR ?figure 'RECTANGLE
-                ?figureSize list(padW padL))
-            make_axlPadStackPad(?layer "SOLDERMASK_TOP"
-                ?type 'REGULAR ?figure 'RECTANGLE
-                ?figureSize list((padW + smExp) (padL + smExp)))
-            make_axlPadStackPad(?layer "PASTEMASK_TOP"
-                ?type 'REGULAR ?figure 'RECTANGLE
-                ?figureSize list(padW padL))
+        if( !numStr || numStr == "" || numStr == "nil" then
+            printf("[PIN WARN] Empty pin number for pad %s — skipping.\n" pPad)
+            nil
+        else
+            pinText = make_axlPinText(
+                ?number numStr
+                ?offset list(0.0 0.0)
+                ?text   make_axlTextOrientation(
+                            ?textBlock "1"
+                            ?rotation  0.0
+                            ?mirrored  nil
+                            ?justify   "center"
+                        )
+            )
+            axlDBCreatePin(pPad list(x y) pinText rotDeg nil)
+        )
+    )
+)
+
+; --- Helper: Export padstack from current design DB (RAM) to disk (.pad) ---
+procedure( svcExportPadToDisk(padName outDir)
+    let( (ok oldDir)
+        if( !isDir(outDir) then createDir(outDir) )
+
+        ; Temporarily switch working dir so axlPadstackToDisk writes into outDir
+        oldDir = getWorkingDir()
+        changeWorkingDir(outDir)
+
+        ok = axlPadstackToDisk(padName)
+
+        ; Restore original working directory
+        changeWorkingDir(oldDir)
+
+        if( ok then
+            printf("[PAD] Exported %s.pad from DB to %s\n" padName outDir)
+            t
+        else
+            printf("[PAD WARN] axlPadstackToDisk failed for %s\n" padName)
+            nil
+        )
+    )
+)
+
+; --- Stage 1 Helper: Create/Reuse Manual SMD Padstack & Export to Disk ---
+procedure( svcBuildManualSmdPad(padName padW padL outDir)
+    let( (smExp padList psId)
+        if( !isDir(outDir) then createDir(outDir) )
+
+        ; 1. Reuse if already in design DB (avoids SPMHDB-74)
+        psId = axlLoadPadstack(padName)
+
+        ; 2. Otherwise create in design DB (RAM)
+        unless( psId
+            smExp = if( boundp('g_Rule_SolderMaskOversize) g_Rule_SolderMaskOversize 0.10 )
+
+            padList = list(
+                make_axlPadStackPad(?layer "TOP"
+                    ?type 'REGULAR ?figure 'RECTANGLE
+                    ?figureSize list(padW padL))
+                make_axlPadStackPad(?layer "SOLDERMASK_TOP"
+                    ?type 'REGULAR ?figure 'RECTANGLE
+                    ?figureSize list((padW + smExp) (padL + smExp)))
+                make_axlPadStackPad(?layer "PASTEMASK_TOP"
+                    ?type 'REGULAR ?figure 'RECTANGLE
+                    ?figureSize list(padW padL))
+            )
+
+            psId = axlDBCreatePadStack(padName nil padList t)
         )
 
-        psId = axlDBCreatePadStack(padName nil padList t)
+        ; 3. Export from DB (RAM) to disk (.pad file)
         if( psId then
-            outFile = strcat(outDir "/" padName ".pad")
-            ok = axlSavePadStack(psId outFile)
-            printf("[PAD] Saved manual pad to disk: %s (ok=%L)\n" outFile ok)
-            ok
+            svcExportPadToDisk(padName outDir)
+            psId
         else
-            printf("[PAD ERROR] axlDBCreatePadStack failed for %s\n" padName)
+            printf("[PAD ERROR] Could not create or load padstack: %s\n" padName)
             nil
         )
     )
@@ -147,25 +202,30 @@ procedure( svcLayerHasData(layerName)
     )
 )
 
-; --- Live Single-Pin Placement (5th arg = nil isMirrored, 6th arg = pNum) ---
+; --- Live Single-Pin Placement (Connect Pin) ---
 procedure( svcPlaceOnePinLive(pPad pNum x y rotDeg)
-    prog( ()
+    prog( (pinId)
         if( !axlLoadPadstack(pPad) then
             printf("[PIN ERROR] Pad '%s' not found in padpath.\n" pPad)
             return(nil)
         )
 
-        axlDBCreatePin(pPad list(x y) nil rotDeg nil pNum)
-        axlVisibleUpdate(t)
-        axlFlushDisplay()
-        axlUIWUpdate(nil)
-        printf("[PIN LIVE] Placed Pin %s (%s) at (%.2f, %.2f) rot=%.1f\n"
-            pNum pPad x y rotDeg)
-        return(t)
+        pinId = svcCreateConnectPin(pPad x y rotDeg pNum)
+        if( pinId then
+            axlVisibleUpdate(t)
+            axlFlushDisplay()
+            axlUIWUpdate(nil)
+            printf("[PIN LIVE] Placed Connect Pin %s (%s) at (%.2f, %.2f) rot=%.1f\n"
+                pNum pPad x y rotDeg)
+            return(t)
+        else
+            printf("[PIN ERROR] Failed to create Pin %s.\n" pNum)
+            return(nil)
+        )
     )
 )
 
-; --- Bulk Pin Placement (supports pin:padname overrides & padRot) ---
+; --- Bulk Pin Placement (Connect Pins, supports pin:padname & padRot) ---
 procedure( svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
                             topPins botPins rowCtrY
                             @optional (origX 0.0) (origY 0.0)
@@ -184,6 +244,7 @@ procedure( svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
         nT = length(topPins)
         nB = length(botPins)
 
+        ; Left side (top to bottom)
         if( nL > 0 then
             yStart = origY + (((nL - 1) * pitchY) / 2.0)
             for( i 0 (nL - 1)
@@ -193,11 +254,12 @@ procedure( svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
                     pPad = cadr(pinSpec)
                     pRot = 0.0 + padRot
                     py   = yStart - (i * pitchY)
-                    axlDBCreatePin(pPad list((origX - rowCtrX) py) nil pRot nil pNum)
+                    svcCreateConnectPin(pPad (origX - rowCtrX) py pRot pNum)
                 )
             )
         )
 
+        ; Right side (bottom to top)
         if( nR > 0 then
             yStart = origY - (((nR - 1) * pitchY) / 2.0)
             for( i 0 (nR - 1)
@@ -207,11 +269,12 @@ procedure( svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
                     pPad = cadr(pinSpec)
                     pRot = 180.0 + padRot
                     py   = yStart + (i * pitchY)
-                    axlDBCreatePin(pPad list((origX + rowCtrX) py) nil pRot nil pNum)
+                    svcCreateConnectPin(pPad (origX + rowCtrX) py pRot pNum)
                 )
             )
         )
 
+        ; Bottom side (left to right)
         if( nB > 0 && rowCtrY && rowCtrY > 0.0 then
             xStart = origX - (((nB - 1) * pitchX) / 2.0)
             for( i 0 (nB - 1)
@@ -221,11 +284,12 @@ procedure( svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
                     pPad = cadr(pinSpec)
                     pRot = 90.0 + padRot
                     px   = xStart + (i * pitchX)
-                    axlDBCreatePin(pPad list(px (origY - rowCtrY)) nil pRot nil pNum)
+                    svcCreateConnectPin(pPad px (origY - rowCtrY) pRot pNum)
                 )
             )
         )
 
+        ; Top side (right to left)
         if( nT > 0 && rowCtrY && rowCtrY > 0.0 then
             xStart = origX + (((nT - 1) * pitchX) / 2.0)
             for( i 0 (nT - 1)
@@ -235,7 +299,7 @@ procedure( svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
                     pPad = cadr(pinSpec)
                     pRot = 270.0 + padRot
                     px   = xStart - (i * pitchX)
-                    axlDBCreatePin(pPad list(px (origY + rowCtrY)) nil pRot nil pNum)
+                    svcCreateConnectPin(pPad px (origY + rowCtrY) pRot pNum)
                 )
             )
         )
@@ -243,7 +307,7 @@ procedure( svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
         axlVisibleUpdate(t)
         axlFlushDisplay()
         axlUIWUpdate(nil)
-        printf("[SERVICE] Pins placed on canvas.\n")
+        printf("[SERVICE] Connect pins placed on canvas.\n")
         return(t)
     )
 )
@@ -263,7 +327,7 @@ procedure( svcTargetPins(padName leftPins rightPins rowCtrX pitchX
         else
             svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
                              topPins botPins rowCtrY origX origY pitchY padRot)
-            printf("[ANT] Stage 2: Placed pins from Footprint Tab.\n")
+            printf("[ANT] Stage 2: Placed connect pins from Footprint Tab.\n")
             t
         )
     )

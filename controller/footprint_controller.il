@@ -107,7 +107,7 @@ procedure( ctrlWizardCallback(form)
                 )
             )
 
-            ; Tab 2: Place a single pin live on canvas
+            ; Tab 2: Place a single Connect pin live on canvas
             ("btn_place_one_pin"
                 pNum = axlFormGetField(form "cur_pin_num")
                 pPad = if( axlFormGetField(form "chk_same_pad") && g_LastPinPad
@@ -124,7 +124,7 @@ procedure( ctrlWizardCallback(form)
                         axlFormSetField(form "cur_pin_num" sprintf(nil "%d" (nNum + 1)))
                     )
                     axlFormSetField(form "chk_same_pad" t)
-                    axlFormSetField(form "status_txt" sprintf(nil "Placed Pin %s (%s)" pNum pPad))
+                    axlFormSetField(form "status_txt" sprintf(nil "Placed Connect Pin %s (%s)" pNum pPad))
                 )
             )
 
@@ -218,7 +218,7 @@ procedure( ctrlWizardCallback(form)
                 )
             )
 
-            ; Stage 2: Pin Placement (Ant Target)
+            ; Stage 2: Pin Placement (Ant Target — Connect Pins)
             ("btn_step_pins"
                 when( axlFormGetField(form "chk_skip_pins")
                     axlFormSetField(form "status_txt" "Skipped Stage 2: Pin Placement (using live canvas)")
