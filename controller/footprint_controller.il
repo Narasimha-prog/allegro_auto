@@ -1,5 +1,6 @@
 ; ==============================================================================
 ; Controller Layer: 7-Stage Ant-Style IPC-7351 & Footprint Builder Wizard
+; Uses strictly Pitch X (Horiz) and Pitch Y (Vert) — NO Row Span fields.
 ; Command: fp_wizard
 ; File: controller_wizard.il
 ; ==============================================================================
@@ -35,7 +36,7 @@ procedure( ctrlEnsurePadDirInPath(padFile)
 
 ; --- Helper: Run Pad/Pin prerequisites unless skipped via checkboxes ---
 procedure( ctrlEnsurePrereqs(form)
-    prog( (skipPad skipPins isQuad padName pitchX pitchY rowCtrX rowCtrY
+    prog( (skipPad skipPins isQuad padName pitchX pitchY
            origX origY leftPins rightPins topPins botPins padRot)
         skipPad  = axlFormGetField(form "chk_skip_pad")
         skipPins = axlFormGetField(form "chk_skip_pins")
@@ -58,7 +59,6 @@ procedure( ctrlEnsurePrereqs(form)
             padName   = axlFormGetField(form "pad_name")
             pitchX    = atof(axlFormGetField(form "pitch_x"))
             pitchY    = atof(axlFormGetField(form "pitch_y"))
-            rowCtrX   = atof(axlFormGetField(form "row_ctr_x"))
             origX     = atof(axlFormGetField(form "orig_x"))
             origY     = atof(axlFormGetField(form "orig_y"))
             leftPins  = parseString(axlFormGetField(form "left_pins") " ,")
@@ -66,11 +66,10 @@ procedure( ctrlEnsurePrereqs(form)
             padRot    = atof(axlFormGetField(form "pad_rot"))
             botPins   = if( isQuad parseString(axlFormGetField(form "bot_pins") " ,") nil )
             topPins   = if( isQuad parseString(axlFormGetField(form "top_pins") " ,") nil )
-            rowCtrY   = if( isQuad atof(axlFormGetField(form "row_ctr_y")) nil )
             if( pitchY <= 0.0 then pitchY = pitchX )
 
-            svcTargetPins(padName leftPins rightPins rowCtrX pitchX
-                          topPins botPins rowCtrY origX origY pitchY padRot)
+            svcTargetPins(padName leftPins rightPins pitchX
+                          topPins botPins origX origY pitchY padRot)
         )
         return(t)
     )
@@ -79,7 +78,7 @@ procedure( ctrlEnsurePrereqs(form)
 ; --- Wizard Callback ---
 procedure( ctrlWizardCallback(form)
     prog( (isIpc isQuad padName fpName pkgType denStr padDir curPadPath
-           pitchX pitchY rowCtrX rowCtrY origX origY
+           ipcPitchX pitchX pitchY origX origY
            lMin lMax tMin tMax sMin sMax wMin wMax
            manPadW manPadL res bodyW bodyL refDes
            leftPins rightPins topPins botPins
@@ -167,12 +166,12 @@ procedure( ctrlWizardCallback(form)
                     return(t)
                 )
 
-                isIpc   = axlFormGetField(form "mode_ipc")
-                padName = axlFormGetField(form "pad_name")
-                pkgType = axlFormGetField(form "pkg_type")
-                denStr  = axlFormGetField(form "density")
-                pitchX  = atof(axlFormGetField(form "pitch_x"))
-                padDir  = "C:/DATA/CADENSE/allegro_auto/output/pads"
+                isIpc     = axlFormGetField(form "mode_ipc")
+                padName   = axlFormGetField(form "pad_name")
+                pkgType   = axlFormGetField(form "pkg_type")
+                denStr    = axlFormGetField(form "density")
+                ipcPitchX = atof(axlFormGetField(form "ipc_pitch_x"))
+                padDir    = "C:/DATA/CADENSE/allegro_auto/output/pads"
 
                 if( !isDir(padDir) then createDir(padDir) )
                 curPadPath = axlGetVariable("padpath")
@@ -181,8 +180,8 @@ procedure( ctrlWizardCallback(form)
                 )
 
                 if( isIpc then
-                    if( pitchX <= 0.0 then
-                        axlFormSetField(form "status_txt" "ERROR: Pitch X must be > 0")
+                    if( ipcPitchX <= 0.0 then
+                        axlFormSetField(form "status_txt" "ERROR: IPC Pitch X must be > 0")
                         return(nil)
                     )
                     lMin = atof(axlFormGetField(form "l_min"))
@@ -200,16 +199,15 @@ procedure( ctrlWizardCallback(form)
                     )
 
                     res = svcCalcAndBuildIpc7351Pad(
-                        padName pkgType pitchX lMin lMax sMin sMax wMin wMax t denStr
+                        padName pkgType ipcPitchX lMin lMax sMin sMax wMin wMax t denStr
                     )
                     if( res then
                         padWOut = nth(4 res)
                         padLOut = nth(3 res)
-                        rowCtrX = nth(5 res)
                         padName = nth(7 res)
 
                         axlFormSetField(form "pad_name"  padName)
-                        axlFormSetField(form "row_ctr_x" sprintf(nil "%.2f" rowCtrX))
+                        axlFormSetField(form "pitch_x"   sprintf(nil "%.2f" ipcPitchX))
                         axlFormSetField(form "man_pad_w" sprintf(nil "%.2f" padWOut))
                         axlFormSetField(form "man_pad_l" sprintf(nil "%.2f" padLOut))
 
@@ -260,7 +258,6 @@ procedure( ctrlWizardCallback(form)
                 padName   = axlFormGetField(form "pad_name")
                 pitchX    = atof(axlFormGetField(form "pitch_x"))
                 pitchY    = atof(axlFormGetField(form "pitch_y"))
-                rowCtrX   = atof(axlFormGetField(form "row_ctr_x"))
                 origX     = atof(axlFormGetField(form "orig_x"))
                 origY     = atof(axlFormGetField(form "orig_y"))
                 leftPins  = parseString(axlFormGetField(form "left_pins") " ,")
@@ -268,11 +265,10 @@ procedure( ctrlWizardCallback(form)
                 padRot    = atof(axlFormGetField(form "pad_rot"))
                 botPins   = if( isQuad parseString(axlFormGetField(form "bot_pins") " ,") nil )
                 topPins   = if( isQuad parseString(axlFormGetField(form "top_pins") " ,") nil )
-                rowCtrY   = if( isQuad atof(axlFormGetField(form "row_ctr_y")) nil )
                 if( pitchY <= 0.0 then pitchY = pitchX )
 
-                if( svcTargetPins(padName leftPins rightPins rowCtrX pitchX
-                                  topPins botPins rowCtrY origX origY pitchY padRot) then
+                if( svcTargetPins(padName leftPins rightPins pitchX
+                                  topPins botPins origX origY pitchY padRot) then
                     g_LastPinPad = padName
                     axlFormSetField(form "status_txt" "Stage 2 done: PINS ready")
                 else
@@ -416,6 +412,7 @@ procedure( ctrlOpenWizard()
         axlFormSetField(form "pad_name"        "AUTO")
         axlFormSetField(form "pkg_type"        "GULLWING")
         axlFormSetField(form "density"         g_IPC_DefaultDensity)
+        axlFormSetField(form "ipc_pitch_x"     "0.50")
         axlFormSetField(form "l_min"           "11.80")
         axlFormSetField(form "l_max"           "12.20")
         axlFormSetField(form "t_min"           "0.80")
@@ -437,8 +434,6 @@ procedure( ctrlOpenWizard()
         axlFormSetField(form "fp_name"         "QFP_050_10x10")
         axlFormSetField(form "pitch_x"         "0.50")
         axlFormSetField(form "pitch_y"         "0.50")
-        axlFormSetField(form "row_ctr_x"       "5.40")
-        axlFormSetField(form "row_ctr_y"       "")
         axlFormSetField(form "orig_x"          "0.00")
         axlFormSetField(form "orig_y"          "0.00")
         axlFormSetField(form "body_w"          "10.00")

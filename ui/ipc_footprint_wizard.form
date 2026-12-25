@@ -53,10 +53,10 @@ TAB "1. Pad / Mode"
     POP "den_pop"
   ENDFIELD
 
-  TEXT "Horiz Pitch X:"
+  TEXT "IPC Pitch X:"
     TLOC 36 10
   ENDTEXT
-  FIELD pitch_x
+  FIELD ipc_pitch_x
     FLOC 51 10
     STRFILLIN 9 12
   ENDFIELD
@@ -155,33 +155,26 @@ TAB "2. Footprint and Assembly"
     CHECKLIST "7.Pin1 Index"
   ENDFIELD
 
-  TEXT "Pitch Y (rows/TB):"
-    TLOC 20 9
-  ENDTEXT
-  FIELD pitch_y
-    FLOC 37 9
-    STRFILLIN 8 12
-  ENDFIELD
-  TEXT "Footprint:"
-    TLOC 47 9
+  TEXT "Footprint Name:"
+    TLOC 22 9
   ENDTEXT
   FIELD fp_name
-    FLOC 55 9
-    STRFILLIN 9 40
+    FLOC 38 9
+    STRFILLIN 24 40
   ENDFIELD
 
-  TEXT "Row Span X (L-R):"
+  TEXT "Pitch X (Row / Horiz):"
     TLOC 3 11
   ENDTEXT
-  FIELD row_ctr_x
-    FLOC 21 11
+  FIELD pitch_x
+    FLOC 24 11
     STRFILLIN 9 12
   ENDFIELD
-  TEXT "Row Span Y (T-B):"
-    TLOC 33 11
+  TEXT "Pitch Y (Col / Vert):"
+    TLOC 35 11
   ENDTEXT
-  FIELD row_ctr_y
-    FLOC 51 11
+  FIELD pitch_y
+    FLOC 53 11
     STRFILLIN 9 12
   ENDFIELD
 
@@ -189,11 +182,11 @@ TAB "2. Footprint and Assembly"
     TLOC 3 13
   ENDTEXT
   FIELD orig_x
-    FLOC 21 13
+    FLOC 24 13
     STRFILLIN 9 12
   ENDFIELD
   FIELD orig_y
-    FLOC 33 13
+    FLOC 35 13
     STRFILLIN 9 12
   ENDFIELD
 
@@ -201,19 +194,19 @@ TAB "2. Footprint and Assembly"
     TLOC 3 15
   ENDTEXT
   FIELD body_w
-    FLOC 21 15
+    FLOC 24 15
     STRFILLIN 9 12
   ENDFIELD
   FIELD body_l
-    FLOC 33 15
+    FLOC 35 15
     STRFILLIN 9 12
   ENDFIELD
   TEXT "RefDes:"
-    TLOC 45 15
+    TLOC 46 15
   ENDTEXT
   FIELD refdes
     FLOC 53 15
-    STRFILLIN 7 10
+    STRFILLIN 9 10
   ENDFIELD
 
   TEXT "Left / Right Pins:"

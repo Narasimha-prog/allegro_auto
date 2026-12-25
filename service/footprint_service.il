@@ -1,5 +1,6 @@
 ; ==============================================================================
 ; Service Layer: 7-Stage Ant-Style, Board-Driven IPC-7351 Footprint Builder
+; Uses strictly Pitch X (Horiz) and Pitch Y (Vert) — NO Row Span inputs.
 ; Supports disabling ANY individual stage via skipFlags list:
 ;   (skipAssy skipSilk skipPb skipRefdes skipPin1)
 ; Line Widths & Geometry:
@@ -215,6 +216,9 @@ procedure( svcLayerHasData(layerName)
 )
 
 ; --- Freehand 4-Direction Relative / Anchor Pin Placement ---
+; dir: "LEFT" | "RIGHT" | "ABOVE" | "BELOW"
+; refPinNum: "" / "nil" -> Anchor from origin (HALF pitch)
+;            "3"        -> Relative to live Pin 3 (FULL pitch)
 procedure( svcPlacePinRelative(pPad pNum dir refPinNum
                                origX origY pitchX pitchY rotDeg)
     prog( (refXY rx ry x y)
@@ -265,18 +269,18 @@ procedure( svcPlacePinRelative(pPad pNum dir refPinNum
     )
 )
 
-; --- Bulk Pin Placement (Odd/Even Centered, Vertical pitchY / Horizontal pitchX) ---
-procedure( svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
-                            topPins botPins rowCtrY
+; --- Bulk Pin Placement (Strict Pitch X / Pitch Y, Odd/Even Centered) ---
+procedure( svcStepPlacePins(padName leftPins rightPins pitchX
+                            topPins botPins
                             @optional (origX 0.0) (origY 0.0)
                                       (pitchY 0.0) (padRot 0.0))
-    prog( (nL nR nT nB i py px yStart xStart effRowX effRowY
+    prog( (nL nR nT nB i py px yStart xStart halfX halfY
            pinSpec pNum pPad pRot)
         if( !pitchX || pitchX <= 0.0 then pitchX = 0.0 )
         if( !pitchY || pitchY <= 0.0 then pitchY = pitchX )
 
-        effRowX = if( rowCtrX && rowCtrX > 0.0 rowCtrX (pitchX / 2.0) )
-        effRowY = if( rowCtrY && rowCtrY > 0.0 rowCtrY (pitchY / 2.0) )
+        halfX = pitchX / 2.0
+        halfY = pitchY / 2.0
 
         axlClearSelSet()
         axlSetFindFilter(?enabled list("ALL") ?onButtons list("ALL"))
@@ -298,7 +302,7 @@ procedure( svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
                     pPad = cadr(pinSpec)
                     pRot = 0.0 + padRot
                     py   = yStart - (i * pitchY)
-                    svcCreateConnectPin(pPad (origX - effRowX) py pRot pNum)
+                    svcCreateConnectPin(pPad (origX - halfX) py pRot pNum)
                 )
             )
         )
@@ -312,7 +316,7 @@ procedure( svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
                     pPad = cadr(pinSpec)
                     pRot = 180.0 + padRot
                     py   = yStart + (i * pitchY)
-                    svcCreateConnectPin(pPad (origX + effRowX) py pRot pNum)
+                    svcCreateConnectPin(pPad (origX + halfX) py pRot pNum)
                 )
             )
         )
@@ -326,7 +330,7 @@ procedure( svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
                     pPad = cadr(pinSpec)
                     pRot = 90.0 + padRot
                     px   = xStart + (i * pitchX)
-                    svcCreateConnectPin(pPad px (origY - effRowY) pRot pNum)
+                    svcCreateConnectPin(pPad px (origY - halfY) pRot pNum)
                 )
             )
         )
@@ -340,7 +344,7 @@ procedure( svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
                     pPad = cadr(pinSpec)
                     pRot = 270.0 + padRot
                     px   = xStart - (i * pitchX)
-                    svcCreateConnectPin(pPad px (origY + effRowY) pRot pNum)
+                    svcCreateConnectPin(pPad px (origY + halfY) pRot pNum)
                 )
             )
         )
@@ -348,15 +352,15 @@ procedure( svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
         axlVisibleUpdate(t)
         axlFlushDisplay()
         axlUIWUpdate(nil)
-        printf("[SERVICE] Placed pins centered at (%.2f, %.2f) | effRowX=%.2f effRowY=%.2f\n"
-            origX origY effRowX effRowY)
+        printf("[SERVICE] Placed pins centered at (%.2f, %.2f) | pitchX=%.2f pitchY=%.2f\n"
+            origX origY pitchX pitchY)
         return(t)
     )
 )
 
 ; --- STAGE 2: Ensure PINS exist on canvas (keeps manual pins if present) ---
-procedure( svcTargetPins(padName leftPins rightPins rowCtrX pitchX
-                         topPins botPins rowCtrY
+procedure( svcTargetPins(padName leftPins rightPins pitchX
+                         topPins botPins
                          @optional (origX 0.0) (origY 0.0)
                                    (pitchY 0.0) (padRot 0.0))
     if( svcGetBoardPinBounds() then
@@ -367,8 +371,8 @@ procedure( svcTargetPins(padName leftPins rightPins rowCtrX pitchX
             printf("[ANT ERROR] Pad '%s' not found in padpath. Build pad first.\n" padName)
             nil
         else
-            svcStepPlacePins(padName leftPins rightPins rowCtrX pitchX
-                             topPins botPins rowCtrY origX origY pitchY padRot)
+            svcStepPlacePins(padName leftPins rightPins pitchX
+                             topPins botPins origX origY pitchY padRot)
             printf("[ANT] Stage 2: Placed connect pins from Footprint Tab.\n")
             t
         )
